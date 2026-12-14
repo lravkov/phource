@@ -118,6 +118,17 @@ let maxTimestamp = 0;
 let scrubberElement = null;
 let scrubberDateElement = null;
 
+// === Total LOC history chart state (upper-right overlay) ===
+// locSeries: one point per distinct timestamp (after that batch is applied)
+// locTotalByEntry[i]: live total LOC after logEntries[i] is applied (index-aligned
+// with logEntries, so the cursor for any commitIndex is exact even mid-batch)
+let locSeries = [];
+let locTotalByEntry = [];
+let locSeriesMax = 0;
+let locChartCanvas = null;
+let locChartCtx = null;
+let _locChartLastDrawnIndex = -1;
+
 // === Force-directed layout state ===
 let forceLayoutNodes = [];
 let forceSimRunning = false;
@@ -1609,6 +1620,191 @@ async function loadLog(url, branchName = 'main') {
     return rawEntries;
 }
 
+// === Total LOC history chart ===
+// "Total LOC" = sum of loc over files live at that point in the replay:
+// A/M set a file's loc (M of an unknown file adds it, mirroring processCommit),
+// D removes it. Paths use the same branch-prefix rule as processCommit so
+// same-named files on different branches are counted separately.
+
+function buildLocSeries() {
+    locSeries = [];
+    locTotalByEntry = new Array(logEntries.length).fill(0);
+    locSeriesMax = 0;
+    const liveLoc = new Map();  // branch-prefixed path -> loc
+    let total = 0;
+    for (let i = 0; i < logEntries.length; i++) {
+        const entry = logEntries[i];
+        const branch = entry.branch || primaryBranch || 'main';
+        const filePath = branch !== (primaryBranch || 'main') ? branch + '/' + entry.filepath : entry.filepath;
+        const loc = Number.isFinite(entry.loc) ? entry.loc : 0;
+        if (entry.action === 'A' || entry.action === 'M') {
+            total += loc - (liveLoc.get(filePath) || 0);
+            liveLoc.set(filePath, loc);
+        } else if (entry.action === 'D') {
+            total -= (liveLoc.get(filePath) || 0);
+            liveLoc.delete(filePath);
+        }
+        if (total < 0) total = 0;
+        locTotalByEntry[i] = total;
+        if (total > locSeriesMax) locSeriesMax = total;
+        // One series point per distinct timestamp: overwrite the point being
+        // built until the timestamp changes, then start a new one.
+        const last = locSeries[locSeries.length - 1];
+        if (last && last.ts === entry.timestamp) {
+            last.total = total;
+            last.index = i;
+        } else {
+            locSeries.push({ ts: entry.timestamp, total, index: i });
+        }
+    }
+    _locChartLastDrawnIndex = -1;
+}
+
+function currentTotalLoc() {
+    if (commitIndex <= 0 || locTotalByEntry.length === 0) return 0;
+    return locTotalByEntry[Math.min(commitIndex - 1, locTotalByEntry.length - 1)] || 0;
+}
+
+function formatLoc(n) {
+    return Math.round(n).toLocaleString('en-US');
+}
+
+function formatLocAxis(n) {
+    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 10000) return Math.round(n / 1000) + 'k';
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(Math.round(n));
+}
+
+function drawLocChart() {
+    if (!locChartCanvas) {
+        locChartCanvas = document.getElementById('loc-chart');
+        if (!locChartCanvas) return;
+        locChartCtx = locChartCanvas.getContext('2d');
+    }
+    if (!locChartCtx) return;
+    if (commitIndex === _locChartLastDrawnIndex && locChartCanvas.width > 0) return;
+
+    const cssW = locChartCanvas.clientWidth || 264;
+    const cssH = locChartCanvas.clientHeight || 104;
+    const dpr = window.devicePixelRatio || 1;
+    if (locChartCanvas.width !== Math.round(cssW * dpr) || locChartCanvas.height !== Math.round(cssH * dpr)) {
+        locChartCanvas.width = Math.round(cssW * dpr);
+        locChartCanvas.height = Math.round(cssH * dpr);
+    }
+    const ctx = locChartCtx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const currentTotal = currentTotalLoc();
+    const padL = 6, padR = 6;
+    const plotTop = 26, plotBottom = cssH - 16;
+    const plotW = cssW - padL - padR;
+    const plotH = Math.max(plotBottom - plotTop, 10);
+    const yMax = locSeriesMax > 0 ? locSeriesMax : 1;
+    const tsRange = (maxTimestamp - minTimestamp) || 1;
+    const xFor = (ts) => padL + ((ts - minTimestamp) / tsRange) * plotW;
+    const yFor = (total) => plotBottom - (total / yMax) * plotH;
+
+    ctx.font = '11px "Courier New", monospace';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.textAlign = 'left';
+    ctx.fillText('TOTAL LOC', padL, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'right';
+    ctx.fillText(formatLoc(currentTotal), cssW - padR, 14);
+
+    if (locSeries.length === 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.textAlign = 'left';
+        ctx.fillText('no data', padL, plotTop + 12);
+        _locChartLastDrawnIndex = commitIndex;
+        return;
+    }
+
+    // Max-value axis label (top of plot, muted)
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.textAlign = 'left';
+    ctx.fillText(formatLocAxis(yMax), padL, plotTop - 4);
+
+    // Downsample long histories to ~2 points per pixel column; the yMax
+    // above is computed over the full series, so peaks stay honest.
+    const stride = Math.max(1, Math.ceil(locSeries.length / (plotW * 2)));
+    const sampled = [];
+    for (let i = 0; i < locSeries.length; i += stride) sampled.push(locSeries[i]);
+    if (sampled[sampled.length - 1] !== locSeries[locSeries.length - 1]) {
+        sampled.push(locSeries[locSeries.length - 1]);
+    }
+
+    const cursorTs = commitIndex > 0 && commitIndex <= logEntries.length
+        ? logEntries[commitIndex - 1].timestamp
+        : minTimestamp;
+
+    // Future (not yet reached) portion — faint
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    let started = false;
+    for (const p of sampled) {
+        if (p.ts < cursorTs) continue;
+        const x = xFor(p.ts), y = yFor(p.total);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Elapsed portion — solid, with a faint area fill under it
+    ctx.beginPath();
+    started = false;
+    let lastX = padL, lastY = yFor(0);
+    for (const p of sampled) {
+        if (p.ts > cursorTs) break;
+        const x = xFor(p.ts), y = yFor(p.total);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        lastX = x; lastY = y;
+    }
+    if (started) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.lineTo(lastX, plotBottom);
+        ctx.lineTo(padL, plotBottom);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fill();
+    }
+
+    // Cursor: vertical line + marker at the current commit
+    const cx = xFor(cursorTs);
+    const cy = commitIndex > 0 ? yFor(currentTotal) : yFor(0);
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, plotTop);
+    ctx.lineTo(cx, plotBottom);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#000000';
+    ctx.stroke();
+
+    // Baseline + first/last year labels
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(padL, plotBottom);
+    ctx.lineTo(cssW - padR, plotBottom);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(new Date(minTimestamp * 1000).getFullYear()), padL, cssH - 4);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(new Date(maxTimestamp * 1000).getFullYear()), cssW - padR, cssH - 4);
+
+    _locChartLastDrawnIndex = commitIndex;
+}
+
 // === Simulation ===
 
 function processCommit(entry) {
@@ -1683,6 +1879,7 @@ function updateSimulation(dt) {
         }
         simTime = currentTs;
         _timeSinceLastCommit = 0;
+        drawLocChart();
 
         if (treeDirty) {
             rebuildLayout();
@@ -1823,6 +2020,8 @@ function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    _locChartLastDrawnIndex = -1;
+    drawLocChart();
 }
 
 // === Initialization ===
@@ -2190,6 +2389,7 @@ function resetToTime(targetTimestamp) {
     // Async physics settling to find natural tree shape after scrub
     settleCompleteLayout();
     updatePlayPauseButton();
+    drawLocChart();
     if (loadingElement) loadingElement.style.display = 'none';
     if (dateElement) dateElement.style.display = 'block';
 }
@@ -2245,6 +2445,10 @@ async function init() {
             maxTimestamp = logEntries[logEntries.length - 1].timestamp;
         }
 
+        // Pre-compute total-LOC-over-history series for the chart overlay
+        // (primaryBranch is resolved by now, so branch prefixes match processCommit)
+        buildLocSeries();
+
         // Process initial commits WITHOUT beams (scrubbing mode prevents
         // beam creation and action pushing). Tree builds silently, then
         // fades in with cascade effect.
@@ -2286,6 +2490,7 @@ async function init() {
 
         createInitialMeshes();
         positionCamera();
+        drawLocChart();
         isScrubbing = false;
 
         // Simulation starts after fade completes (set in updateInitialFade)
@@ -2608,6 +2813,7 @@ window.__phourceDebug = {
     },
     get controlTarget() { return controls ? Array.from(controls.target) : null; },
     get simState() { return { simStarted, simTime, commitIndex, fileMapSize: fileMap.size, usersSize: users.size, beamCount: beamActions.length, maxCommitCount, dtSum, frameCount, isScrubbing, simPaused, minTs: minTimestamp, maxTs: maxTimestamp, loadedBranches, primaryBranch }; },
+    get locChart() { return { canvasPresent: !!document.getElementById('loc-chart'), canvasWidth: locChartCanvas ? locChartCanvas.width : 0, canvasHeight: locChartCanvas ? locChartCanvas.height : 0, points: locSeries.length, maxLoc: locSeriesMax, currentTotal: currentTotalLoc(), commitIndex, simTime, first: locSeries[0] || null, last: locSeries[locSeries.length - 1] || null }; },
     get rootDims() { return root ? { w: root.calculatedOuterWidth, d: root.calculatedOuterDepth } : null; },
     get userDebug() {
         if (!users || users.size === 0) return null;

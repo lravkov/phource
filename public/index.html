@@ -91,12 +91,32 @@
             background: rgba(255, 255, 255, 1);
         }
         #scrubber-container.hidden { display: none; }
+        #loc-chart-container {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            padding: 6px 8px 4px 8px;
+            pointer-events: none;
+            box-sizing: border-box;
+        }
+        #loc-chart {
+            display: block;
+            width: 264px;
+            height: 104px;
+        }
+        @media (max-width: 500px) {
+            #loc-chart { width: 168px; height: 80px; }
+        }
     </style>
 </head>
 <body>
     <canvas id="canvas"></canvas>
     <div id="tooltip"></div>
     <div id="ui-overlay"><span id="date-display"></span></div>
+    <div id="loc-chart-container" aria-label="Total lines of code over time"><canvas id="loc-chart"></canvas></div>
     <div id="scrubber-container" class="hidden">
         <button id="play-pause-btn" title="Pause">Pause</button>
         <input type="range" id="time-scrubber" min="0" max="1000" value="0">
@@ -120,6 +140,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=139"></script>
+    <script type="module" src="phource.js?v=140"></script>
 </body>
 </html>
