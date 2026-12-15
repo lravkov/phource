@@ -26,7 +26,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -45,4 +45,14 @@ jobs:
           path: _site
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # deploy-pages occasionally fails to see the just-uploaded artifact
+      # (metadata propagation lag on GitHub's side). Wait and retry once.
+      - name: Wait for artifact propagation
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - name: Retry deploy to GitHub Pages
+        if: steps.deployment.outcome == 'failure'
+        id: deployment-retry
         uses: actions/deploy-pages@v4

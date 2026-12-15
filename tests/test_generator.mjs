@@ -44,21 +44,21 @@ before(() => {
     fs.writeFileSync(path.join(repo, 'a.py'), 'l1\nl2\nl3\nl4\nl5\n');
     fs.writeFileSync(path.join(repo, 'del.py'), 'x\n');
     fs.writeFileSync(path.join(repo, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
-    commit('c1', '2024-01-01T10:00:00');
+    commit('c1', '2024-01-01T10:00:00Z');
 
     fs.appendFileSync(path.join(repo, 'a.py'), 'l6\nl7\n');
-    commit('c2', '2024-01-02T10:00:00');
+    commit('c2', '2024-01-02T10:00:00Z');
 
     git('checkout', '-qb', 'feature');
     fs.appendFileSync(path.join(repo, 'a.py'), 'l8\n');
     fs.writeFileSync(path.join(repo, 'feat.py'), 'new\n');
-    commit('c3-feature', '2024-01-03T10:00:00');
+    commit('c3-feature', '2024-01-03T10:00:00Z');
 
     git('checkout', '-q', 'main');
     git('mv', 'a.py', 'b.py');
     fs.appendFileSync(path.join(repo, 'b.py'), 'l9\n');
     git('rm', '-q', 'del.py');
-    commit('c4-rename-delete', '2024-01-04T10:00:00');
+    commit('c4-rename-delete', '2024-01-04T10:00:00Z');
 });
 
 after(() => {
@@ -102,7 +102,7 @@ test('binary files emit nothing', () => {
 test('PR diff: only feature commits, pre-existing files seeded', () => {
     const rows = generate('--branch', 'feature', '--base', 'main');
     assert.ok(rows.length > 0);
-    assert.ok(rows.every(r => r.timestamp === 1704301200));
+    assert.ok(rows.every(r => r.timestamp === 1704276000));  // 2024-01-03T10:00:00Z
     assert.ok(rows.every(r => r.branch === 'feature'));
     assert.deepEqual(rows.filter(r => r.filepath === 'a.py').map(r => [r.action, r.loc]),
         [['M', 8]]);
