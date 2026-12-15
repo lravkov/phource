@@ -160,6 +160,15 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       API is rate-limited and per-commit-file-expensive; clone backend is
       simpler and reuses the generator). Includes abuse/rate basics if
       hosted (public repos only, size caps, timeouts).
+      (Decision 2026-12-15, maintainer: implement BOTH modes, no paid
+      hosting. A) Self-hosted local backend: the phource server (npx/local)
+      gains a PR endpoint that clones (or uses a local path) into temp and
+      runs the real generator - accurate, localhost-bound only. B) GitHub
+      API browser mode: works on the static Pages demo with no backend -
+      PR commits/files via REST, LOC seeded from base-tree contents where
+      feasible, base shown as a snapshot log; degraded fidelity and rate
+      limits accepted/documented in UI. Both paths emit the standard
+      paired main+branch logs, so the viewer has one code path.)
 - [ ] Shareable view state in the URL: log source, time fraction, camera
       mode, focus author, selected file - round-tripped on load and
       updated (debounced) on change. Every screenshot/GIF post can then
