@@ -54,14 +54,14 @@
             height: 20px;
             -webkit-appearance: none;
             background: rgba(255, 255, 255, 0.3);
-            border-radius: 10px;
+            border-radius: 0;
             outline: none;
         }
         #time-scrubber::-webkit-slider-thumb {
             -webkit-appearance: none;
             width: 16px;
             height: 26px;
-            border-radius: 8px;
+            border-radius: 0;
             background: #ffffff;
             cursor: pointer;
             box-shadow: 0 0 8px rgba(0,0,0,0.5);
@@ -76,19 +76,19 @@
             min-width: 200px;
             text-align: center;
         }
-        #play-pause-btn {
-            background: rgba(255, 255, 255, 0.8);
-            color: white;
-            border: none;
-            border-radius: 5px;
+        #play-pause-btn, .scrubber-btn {
+            background: rgba(0, 0, 0, 0.85);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 0;
             padding: 5px 12px;
-            font-family: Arial, sans-serif;
-            font-size: 13px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
             cursor: pointer;
-            transition: background 0.2s;
+            white-space: nowrap;
         }
-        #play-pause-btn:hover {
-            background: rgba(255, 255, 255, 1);
+        #play-pause-btn:hover, .scrubber-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
         }
         #scrubber-container.hidden { display: none; }
         #loc-chart-container {
@@ -172,20 +172,10 @@
             font-family: 'Courier New', monospace;
             font-size: 11px;
         }
-        .scrubber-btn {
-            background: rgba(255, 255, 255, 0.8);
-            color: white;
-            border: none;
-            border-radius: 5px;
-            padding: 5px 10px;
-            font-family: Arial, sans-serif;
-            font-size: 12px;
-            cursor: pointer;
-            white-space: nowrap;
-        }
-        .scrubber-btn:hover { background: rgba(255, 255, 255, 1); }
-        .scrubber-btn.recording { background: rgba(200, 30, 30, 0.9); }
-        .scrubber-label { color: #ffffff; font-family: Arial, sans-serif; font-size: 12px; white-space: nowrap; }
+        .scrubber-btn.recording { background: rgba(180, 30, 30, 0.85); }
+        .scrubber-label { color: #ffffff; font-family: 'Courier New', monospace; font-size: 12px; white-space: nowrap; }
+        #scrubber-container select { font-size: 12px; padding: 3px 4px; }
+        #day-batch-checkbox { accent-color: #dddddd; }
         #demo-banner {
             position: absolute;
             top: 34px;
