@@ -84,6 +84,8 @@ phource will automatically load both and display them side-by-side with dynamic 
 
 **Merge commits:** in single-branch mode (`--branch`, which follows first-parent history) a merge commit shows the entire merged diff — work appears to land on the branch at merge time, and the side-branch commits are not listed separately (no double-counting). In full-history and PR-diff modes, side-branch commits are shown individually and merge commits themselves emit no entries.
 
+**Generated-file noise:** by default the generator excludes lockfiles (`*.lock`, `*-lock.json/yaml`), minified bundles (`*.min.js/css`), sourcemaps (`*.map`), and `node_modules/`, `dist/`, `build/`, `vendor/` trees. Pass `--no-default-excludes` to keep them, `--exclude <glob>` (repeatable) for your own patterns, or drop a `.stat_exclude` file in the repo root (one glob per line) to replace the defaults entirely. The generator prints which exclusion source was active.
+
 ## Screenshots
 
 ![phource mid-animation](examples/phource-tnombot-bugs-mid.png)

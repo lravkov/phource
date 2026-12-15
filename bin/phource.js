@@ -23,6 +23,7 @@ let port = 3000;
 let shouldOpenBrowser = true;
 let generateOnly = false;
 let outputPath = null;  // -o/--output: where --generate-only writes the log
+let noDefaultExcludes = false;  // --no-default-excludes: keep lockfiles/minified/vendor noise
 let prBase = null;    // --pr <base>: also generate a PR-diff branch log
 let prBranch = null;  // --branch <name>: the PR branch (default: HEAD)
 
@@ -33,6 +34,8 @@ for (let i = 0; i < args.length; i++) {
         shouldOpenBrowser = false;
     } else if (args[i] === '--generate-only') {
         generateOnly = true;
+    } else if (args[i] === '--no-default-excludes') {
+        noDefaultExcludes = true;
     } else if (args[i] === '-o' || args[i] === '--output') {
         outputPath = args[++i];
     } else if (args[i] === '--pr') {
@@ -140,12 +143,15 @@ async function main() {
         if (prBase) {
             // PR mode: full base history + the PR's own commits only
             // (base..branch), shown side-by-side in the viewer.
-            generatedMainPath = generateLog(repoPath, logPath, ['--branch', `"${prBase}"`]) ? logPath : null;
+            const baseArgs = ['--branch', `"${prBase}"`];
+            if (noDefaultExcludes) baseArgs.push('--no-default-excludes');
+            generatedMainPath = generateLog(repoPath, logPath, baseArgs) ? logPath : null;
             generatedOk = generatedMainPath !== null;
             const branchLogPath = generateOnly
                 ? path.join(path.dirname(logPath), 'phource-branch.log')
                 : path.join(sessionLogDir, 'phource-branch.log');
             const prArgs = ['--base', `"${prBase}"`];
+            if (noDefaultExcludes) prArgs.push('--no-default-excludes');
             if (prBranch) prArgs.push('--branch', `"${prBranch}"`);
             if (generateLog(repoPath, branchLogPath, prArgs)) {
                 generatedBranchPath = branchLogPath;
@@ -154,7 +160,7 @@ async function main() {
                 generatedOk = false;
             }
         } else {
-            generatedMainPath = generateLog(repoPath, logPath) ? logPath : null;
+            generatedMainPath = generateLog(repoPath, logPath, noDefaultExcludes ? ['--no-default-excludes'] : []) ? logPath : null;
             generatedOk = generatedMainPath !== null;
         }
     } else {

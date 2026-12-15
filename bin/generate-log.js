@@ -12,7 +12,12 @@
  *
  * Usage:
  *   node bin/generate-log.js <repo-path> [--output <file>] [--exclude <pattern>]
- *        [--branch <name>] [--base <ref>] [--author-time]
+ *        [--branch <name>] [--base <ref>] [--author-time] [--no-default-excludes]
+ *
+ * Exclusions (first match wins): CLI --exclude patterns; else the repo's
+ * .stat_exclude file (replaces defaults); else DEFAULT_EXCLUDE_PATTERNS
+ * (lockfiles, minified bundles, sourcemaps, node_modules/dist/build/vendor)
+ * unless --no-default-excludes is given.
  *
  * If --output is omitted, prints to stdout.
  */
@@ -34,23 +39,68 @@ function extString(filepath) {
     return idx >= 0 ? filepath.slice(idx + 1) : '';
 }
 
+// Default noise presets: generated/vendored churn that drowns the signal
+// (lockfiles rewritten wholesale, minified bundles, sourcemaps, dependency
+// and build-output trees). Applied unless .stat_exclude exists in the repo
+// (which replaces them) or --no-default-excludes is passed.
+const DEFAULT_EXCLUDE_PATTERNS = [
+    '*.lock',               // yarn.lock, Cargo.lock, Gemfile.lock, poetry.lock, Pipfile.lock, ...
+    '*-lock.json',          // package-lock.json, ...
+    '*-lock.yaml',          // pnpm-lock.yaml, ...
+    '*.min.js',
+    '*.min.css',
+    '*.map',                // sourcemaps
+    'node_modules/**', '**/node_modules/**',
+    'dist/**', '**/dist/**',
+    'build/**', '**/build/**',
+    'vendor/**', '**/vendor/**',
+];
+
+function resolveExclusions(repoPath, opts = {}) {
+    if (opts.exclude && opts.exclude.length) {
+        return { patterns: [...opts.exclude], source: 'cli' };
+    }
+    const excludeFile = path.join(repoPath, '.stat_exclude');
+    if (fs.existsSync(excludeFile) && fs.statSync(excludeFile).isFile()) {
+        const patterns = [];
+        for (const line of fs.readFileSync(excludeFile, 'utf-8').split('\n')) {
+            const t = line.trim();
+            if (t && !t.startsWith('#')) patterns.push(t);
+        }
+        return { patterns, source: 'stat_exclude' };
+    }
+    if (opts.noDefaultExcludes) return { patterns: [], source: 'none' };
+    return { patterns: [...DEFAULT_EXCLUDE_PATTERNS], source: 'default' };
+}
+
+function describeExclusions(resolved) {
+    switch (resolved.source) {
+        case 'cli': return `CLI --exclude (${resolved.patterns.length} patterns)`;
+        case 'stat_exclude': return `.stat_exclude (${resolved.patterns.length} patterns; replaces defaults)`;
+        case 'none': return 'none (--no-default-excludes)';
+        default: return 'default presets (lockfiles, minified, sourcemaps, node_modules/dist/build/vendor; --no-default-excludes to disable)';
+    }
+}
+
 function parseArgs() {
     const argv = process.argv.slice(2);
     const args = {
         repo: null, output: null, exclude: [], authorTime: false, branch: null, base: null,
+        noDefaultExcludes: false,
     };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '-o' || a === '--output') args.output = argv[++i];
         else if (a === '-e' || a === '--exclude') args.exclude.push(argv[++i]);
         else if (a === '--author-time') args.authorTime = true;
+        else if (a === '--no-default-excludes') args.noDefaultExcludes = true;
         else if (a === '-b' || a === '--branch') args.branch = argv[++i];
         else if (a === '--base') args.base = argv[++i];
         else if (!a.startsWith('-') && !args.repo) args.repo = a;
         else { console.error(`Unknown argument: ${a}`); process.exit(2); }
     }
     if (!args.repo) {
-        console.error('Usage: node bin/generate-log.js <repo-path> [--output <file>] [--exclude <pattern>] [--branch <name>] [--base <ref>]');
+        console.error('Usage: node bin/generate-log.js <repo-path> [--output <file>] [--exclude <pattern>] [--branch <name>] [--base <ref>] [--no-default-excludes]');
         process.exit(2);
     }
     return args;
@@ -231,17 +281,7 @@ function generateLogLines(repoPath, opts = {}) {
     const branch = opts.branch || null;
     const base = opts.base || null;
     const authorTime = !!opts.authorTime;
-    const exclude = [...(opts.exclude || [])];
-
-    if (exclude.length === 0) {
-        const excludeFile = path.join(repoPath, '.stat_exclude');
-        if (fs.existsSync(excludeFile) && fs.statSync(excludeFile).isFile()) {
-            for (const line of fs.readFileSync(excludeFile, 'utf-8').split('\n')) {
-                const t = line.trim();
-                if (t && !t.startsWith('#')) exclude.push(t);
-            }
-        }
-    }
+    const exclude = resolveExclusions(repoPath, opts).patterns;
 
     let branchName = opts.branchLabel || branch;
     if (!branchName) {
@@ -286,6 +326,7 @@ function main() {
         outLines = generateLogLines(repoPath, {
             branch: args.branch, base: args.base,
             authorTime: args.authorTime, exclude: args.exclude,
+            noDefaultExcludes: args.noDefaultExcludes,
         });
     } catch (e) {
         console.error(`Error: git log failed: ${e.message}`);
@@ -298,10 +339,11 @@ function main() {
         for (const l of outLines) process.stdout.write(l + '\n');
     }
     console.error(`\nGenerated ${outLines.length} log entries`);
+    console.error(`Exclusions: ${describeExclusions(resolveExclusions(repoPath, args))}`);
 }
 
 if (require.main === module) {
     main();
 }
 
-module.exports = { generateLogLines, parseNumstatLog, expandNumstatRename, colourHash };
+module.exports = { generateLogLines, parseNumstatLog, expandNumstatRename, colourHash, DEFAULT_EXCLUDE_PATTERNS, resolveExclusions };

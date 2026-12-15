@@ -213,6 +213,8 @@ then scale proof. Items are step-sized for review-between-steps pacing.
   state, GIF export, legend/help + keyboard).
 
 ### P3.3 Scale + layout proof
+2026-12-15: P3.3 complete (100k-entry benchmark + scrub optimization,
+small-repo layout fixes, merge policy, generated-file noise presets).
 
 - [x] 100k-entry benchmark: synthetic log (generate via fixture script),
       measure load time, playback fps, scrub latency. Fix what breaks;
@@ -252,9 +254,16 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       only (merged diff lands on the merge commit; side commits excluded
       by --first-parent, no double-counting); default/PR modes unchanged.
       Fixture tests for both modes; policy documented in README.)
-- [ ] Generated-file noise presets: default exclusions for lockfiles /
+- [x] Generated-file noise presets: default exclusions for lockfiles /
       minified / vendored paths in the generator, with a --no-default-
       excludes escape hatch; surface active filters in the UI somewhere.
+      (2026-12-15 shipped: DEFAULT_EXCLUDE_PATTERNS + resolveExclusions
+      (CLI --exclude > .stat_exclude (replaces) > defaults >
+      --no-default-excludes); flag plumbed through bin/phource.js incl.
+      PR mode; generator prints the active source. Tests for all three
+      modes. UI surfacing deviation: the viewer can't know how a log was
+      generated, so the source is surfaced at generation time (stderr +
+      server log) and documented in README instead.)
 
 ### P3.4 Polish, trust, launch
 
