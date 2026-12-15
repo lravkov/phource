@@ -103,4 +103,6 @@ Avoid: generic analytics dashboards, more camera features, framework rewrites.
   live log (stats sums, chart click scrub, day-batch 1->3 tick jump,
   record toggle, branch append, canvas click selection) and CLI --pr on a
   fixture repo. Next: P2.
+- 2026-12-15: P2 steps 1-4 done - module extraction, test suites + CI,
+  camera Auto/Locked/Free toggle, beam pooling. Remaining: docs hygiene.
 - LOC history chart landed in 941a96e (upper-right overlay, live-total replay).
