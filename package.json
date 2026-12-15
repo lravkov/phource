@@ -7,7 +7,8 @@
   },
   "scripts": {
     "start": "node index.js",
-    "gen-log": "node bin/phource.js . --generate-only"
+    "gen-log": "node bin/phource.js . --generate-only",
+    "test": "node tests/run.mjs"
   },
   "dependencies": {
     "express": "5.1.0",

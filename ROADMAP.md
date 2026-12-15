@@ -56,9 +56,13 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
       locchartdraw under public/js/; full state-object split of the
       rendering core deferred as too risky for one step. Dead colour stubs
       removed; files stay white by design.)
-- [ ] Tests: generator tests against a fixture git repo (add/modify/delete/
+- [x] Tests: generator tests against a fixture git repo (add/modify/delete/
       rename/binary/branch), replay tests for the LOC series. Add CI syntax
       check. tests/ currently holds only a data file.
+      (2026-12-15: tests/test_generate_log.py (5 tests, fixture repo),
+      tests/test_modules.mjs (6 tests, node:test), tests/run.mjs cross-
+      platform runner wired to `npm test`, .github/workflows/ci.yml with
+      syntax checks + tests on push/PR.)
 - [ ] Freeze camera behaviour: long revert history around horizon lock /
       predictive zoom. Add auto/locked/free camera toggle instead of more
       camera magic.

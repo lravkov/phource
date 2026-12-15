@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Syntax check (CommonJS entry points)
+        run: |
+          node --check index.js
+          node --check bin/phource.js
+          node --check public/phource.js
+      - name: Syntax check (ES modules in public/js)
+        run: |
+          for f in public/js/logparse.js public/js/locseries.js public/js/statsmodel.js public/js/locchartdraw.js; do
+            node --experimental-default-type=module --check "$f"
+          done
+      - name: Tests (generator + modules)
+        run: npm test
