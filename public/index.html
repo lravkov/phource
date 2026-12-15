@@ -165,7 +165,7 @@
             padding: 3px 6px;
             margin-bottom: 4px;
         }
-        #stats-focus-select, #speed-select {
+        #stats-focus-select, #speed-select, #camera-mode-select {
             background: rgba(0,0,0,0.85);
             color: #ffffff;
             border: 1px solid rgba(255,255,255,0.3);
@@ -252,6 +252,12 @@
             <option value="10">10x</option>
         </select>
         <label class="scrubber-label"><input type="checkbox" id="day-batch-checkbox" title="Process commits one day at a time instead of per timestamp"> Day batch</label>
+        <label class="scrubber-label" for="camera-mode-select">Camera</label>
+        <select id="camera-mode-select" title="Auto: predictive zoom with bounce. Locked: camera frozen (for recording). Free: manual orbiting, no auto-fit.">
+            <option value="auto" selected>Auto</option>
+            <option value="locked">Locked</option>
+            <option value="free">Free</option>
+        </select>
         <button id="stats-toggle-btn" class="scrubber-btn" title="Toggle stats panel">Stats</button>
         <button id="snapshot-btn" class="scrubber-btn" title="Download a PNG snapshot of the current frame">Snapshot</button>
         <button id="record-btn" class="scrubber-btn" title="Record the canvas to a WebM video (click again to stop and download)">Record</button>
@@ -275,6 +281,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=143"></script>
+    <script type="module" src="phource.js?v=144"></script>
 </body>
 </html>

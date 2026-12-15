@@ -86,6 +86,7 @@ let dtSum = 0;
 let frameCount = 0;
 let _timeSinceLastCommit = 0;
 let _cameraTargetY = null;  // null = no pending lerp target
+let cameraMode = 'auto';    // 'auto' (predictive zoom+bounce) | 'locked' (frozen) | 'free' (manual, no auto-fit)
 
 // === Disney bounce zoom state ===
 let _bounceActive = false;
@@ -2091,8 +2092,11 @@ function createInitialMeshes() {
     walk(root);
 }
 
-function positionCamera() {
+function positionCamera(force = false) {
     if (!root) return;
+    // In locked/free mode the camera only repositions on a fresh load
+    // (force) — scrubbing must not fight the user's framing.
+    if (!force && cameraMode !== 'auto') return;
     // Compute bounds from actual positions (accounts for branch offsets)
     const bounds = computeSubtreeBounds(root);
     const w = bounds.maxX - bounds.minX || root.calculatedOuterWidth || 100;
@@ -2113,6 +2117,10 @@ function positionCamera() {
 // Looks ahead at upcoming commits to estimate future scene bounds and
 // lerps the camera zoom accordingly so the tree never shrinks out of view.
 function predictCameraZoom() {
+    if (cameraMode !== 'auto') {
+        _cameraTargetY = null;
+        return;
+    }
     if (!root || commitIndex >= logEntries.length) {
         _cameraTargetY = null;
         return;
@@ -2696,6 +2704,22 @@ function toggleRecording() {
     if (btn) { btn.classList.add('recording'); btn.textContent = 'Stop ■'; }
 }
 
+function setCameraMode(mode) {
+    if (!['auto', 'locked', 'free'].includes(mode)) return cameraMode;
+    cameraMode = mode;
+    if (controls) controls.enabled = (mode !== 'locked');
+    if (mode !== 'auto') {
+        _bounceActive = false;
+        cameraNeedsAutoFit = false;
+        _cameraTargetY = null;
+    } else {
+        cameraNeedsAutoFit = true;  // resume fitting on the next frame
+    }
+    const sel = document.getElementById('camera-mode-select');
+    if (sel) sel.value = mode;
+    return cameraMode;
+}
+
 function setupPlaybackUI() {
     const speedSel = document.getElementById('speed-select');
     if (speedSel) speedSel.addEventListener('change', () => {
@@ -2707,6 +2731,8 @@ function setupPlaybackUI() {
     if (snapBtn) snapBtn.addEventListener('click', snapshotPNG);
     const recBtn = document.getElementById('record-btn');
     if (recBtn) recBtn.addEventListener('click', toggleRecording);
+    const camSel = document.getElementById('camera-mode-select');
+    if (camSel) camSel.addEventListener('change', () => setCameraMode(camSel.value));
 }
 
 // === Loading a log file dropped/picked by the user ===
@@ -2773,7 +2799,7 @@ function loadEntriesFromText(text, branchName = 'main', replace = true) {
     _initialFadeMaxRadius = Math.max(_initialFadeMaxRadius, 1);
 
     createInitialMeshes();
-    positionCamera();
+    positionCamera(true);
     _locChartLastDrawnIndex = -1;
     drawLocChart();
     isScrubbing = false;
@@ -2917,7 +2943,7 @@ async function init() {
         _initialFadeMaxRadius = Math.max(_initialFadeMaxRadius, 1);
 
         createInitialMeshes();
-        positionCamera();
+        positionCamera(true);
         drawLocChart();
         isScrubbing = false;
 
@@ -3078,7 +3104,7 @@ function animate(timestamp) {
         updateUserAvatars(dt);
     }
     updateSelectionHalo();
-    if (cameraNeedsAutoFit) {
+    if (cameraMode === 'auto' && cameraNeedsAutoFit) {
         // Skip auto-fit if user recently interacted with the camera
         if (performance.now() - lastUserInteraction < AUTO_FIT_COOLDOWN) {
             // Still set the flag so it fires again next frame after cooldown
@@ -3248,6 +3274,8 @@ window.__phourceDebug = {
     setFocus: function(n) { setFocusAuthor(n); return focusAuthor; },
     setSpeed: function(s) { playbackSpeed = s; const sel = document.getElementById('speed-select'); if (sel) sel.value = String(s); return playbackSpeed; },
     setDayBatch: function(b) { batchByDay = !!b; const cb = document.getElementById('day-batch-checkbox'); if (cb) cb.checked = batchByDay; return batchByDay; },
+    setCameraMode: function(m) { return setCameraMode(m); },
+    get cameraMode() { return cameraMode; },
     get rootDims() { return root ? { w: root.calculatedOuterWidth, d: root.calculatedOuterDepth } : null; },
     get userDebug() {
         if (!users || users.size === 0) return null;

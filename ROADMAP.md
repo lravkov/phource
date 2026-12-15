@@ -63,9 +63,15 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
       tests/test_modules.mjs (6 tests, node:test), tests/run.mjs cross-
       platform runner wired to `npm test`, .github/workflows/ci.yml with
       syntax checks + tests on push/PR.)
-- [ ] Freeze camera behaviour: long revert history around horizon lock /
+- [x] Freeze camera behaviour: long revert history around horizon lock /
       predictive zoom. Add auto/locked/free camera toggle instead of more
       camera magic.
+      (2026-12-15: Camera select in scrubber bar. Auto = predictive zoom +
+      bounce as before (default). Locked = OrbitControls disabled, camera
+      frozen bit-exact (for recording). Free = manual orbiting, auto-fit
+      and predictive zoom off, scrubbing does not reposition. Fresh loads
+      (init/drop) always frame the camera once, in every mode; switching
+      back to Auto resumes fitting next frame.)
 - [ ] Perf for 100k-entry logs: beam pooling/instancing (currently one mesh
       per action).
 - [ ] Docs hygiene: sync README with reality (beams are A blue / M purple /
