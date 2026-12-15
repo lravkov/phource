@@ -44,29 +44,15 @@ function log(msg) {
     console.log('[phource] ' + msg);
 }
 
-function findPython() {
-    for (const name of ['python3', 'python', 'py']) {
-        try {
-            execSync(`${name} --version`, { stdio: 'ignore' });
-            // Double-check: some Windows aliases (python3) exit 0 but don't work
-            execSync(`${name} -c "import sys"`, { stdio: 'ignore' });
-            return name;
-        } catch (e) {
-            // try next
-        }
-    }
-    return null;
-}
-
 function isGitRepo(dir) {
     return fs.existsSync(path.join(dir, '.git'));
 }
 
-function generateLog(python, repoDir, outputPath, extraArgs = []) {
-    const script = path.join(PROJECT_DIR, 'scripts', 'generate-log.py');
+function generateLog(repoDir, outputPath, extraArgs = []) {
+    const script = path.join(PROJECT_DIR, 'bin', 'generate-log.js');
     log(`Generating log from ${repoDir}...`);
     try {
-        execSync(`${python} "${script}" "${repoDir}" ${extraArgs.join(' ')} -o "${outputPath}"`, {
+        execSync(`node "${script}" "${repoDir}" ${extraArgs.join(' ')} -o "${outputPath}"`, {
             stdio: 'inherit',
             cwd: PROJECT_DIR,
         });
@@ -138,26 +124,21 @@ async function main() {
     // 1. Check for git repo
     let generatedOk = false;
     if (isGitRepo(repoPath)) {
-        const python = findPython();
-        if (python) {
-            const logPath = path.join(PROJECT_DIR, 'public', 'phource.log');
-            if (prBase) {
-                // PR mode: full base history + the PR's own commits only
-                // (base..branch), shown side-by-side in the viewer.
-                generatedOk = generateLog(python, repoPath, logPath, ['--branch', `"${prBase}"`]);
-                const branchLogPath = path.join(PROJECT_DIR, 'public', 'phource-branch.log');
-                const prArgs = ['--base', `"${prBase}"`];
-                if (prBranch) prArgs.push('--branch', `"${prBranch}"`);
-                if (generateLog(python, repoPath, branchLogPath, prArgs)) {
-                    log(`PR log saved to ${branchLogPath}`);
-                } else {
-                    generatedOk = false;
-                }
+        const logPath = path.join(PROJECT_DIR, 'public', 'phource.log');
+        if (prBase) {
+            // PR mode: full base history + the PR's own commits only
+            // (base..branch), shown side-by-side in the viewer.
+            generatedOk = generateLog(repoPath, logPath, ['--branch', `"${prBase}"`]);
+            const branchLogPath = path.join(PROJECT_DIR, 'public', 'phource-branch.log');
+            const prArgs = ['--base', `"${prBase}"`];
+            if (prBranch) prArgs.push('--branch', `"${prBranch}"`);
+            if (generateLog(repoPath, branchLogPath, prArgs)) {
+                log(`PR log saved to ${branchLogPath}`);
             } else {
-                generatedOk = generateLog(python, repoPath, logPath);
+                generatedOk = false;
             }
         } else {
-            log('Python not found. Skipping log generation. Using existing log.');
+            generatedOk = generateLog(repoPath, logPath);
         }
     } else {
         log(`"${repoPath}" is not a git repository. Using existing test log.`);

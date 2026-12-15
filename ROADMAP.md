@@ -97,13 +97,20 @@ then scale proof. Items are step-sized for review-between-steps pacing.
 
 ### P3.1 Distribution unblock
 
-- [ ] Port the generator from Python to Node (`bin/generate-log.js` or a
+- [x] Port the generator from Python to Node (`bin/generate-log.js` or a
       `public/js`-style module reused by CLI + tests): same git commands
       (--numstat -M, hash seeding, --base PR range), same output format.
       The Python fixture tests become the port's parity oracle - port them
       first, watch them fail, then implement. Keep the Python script in
       repo as reference until parity is proven, then remove it and update
       CI (drop setup-python).
+      (2026-12-15: bin/generate-log.js added (CJS), bin/phource.js now calls
+      it (findPython removed from CLI path). Parity: byte-identical stdout
+      vs Python on fixture + this repo (220 entries) after fixing colour
+      hash byte order. tests/test_generator.mjs mirrors the Python fixture
+      tests; npm test = 5 python + 11 node, all green. Python script kept
+      in repo for now; removal + CI setup-python drop comes with the next
+      sub-step.)
 - [ ] Fix CLI output paths: generated logs go to a temp dir (or cwd), not
       the install directory's public/. Server must serve the chosen log
       path (env var / query / explicit route) so a globally installed or

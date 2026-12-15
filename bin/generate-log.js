@@ -1,0 +1,280 @@
+#!/usr/bin/env node
+/**
+ * phource log generator (Node port of scripts/generate-log.py).
+ *
+ * Generates a phource log from a git repository. The phource log extends
+ * gource's custom log format with lines-of-code (loc) and cumulative commit
+ * count (count) per file, enabling both time-based animation (like gource)
+ * and loc-proportional file volumes (like city-blocks).
+ *
+ * Log format (pipe-delimited):
+ *   timestamp|username|action|filepath|loc|count|colour_hex|branch
+ *
+ * Usage:
+ *   node bin/generate-log.js <repo-path> [--output <file>] [--exclude <pattern>]
+ *        [--branch <name>] [--base <ref>] [--author-time]
+ *
+ * If --output is omitted, prints to stdout.
+ */
+
+const { execFileSync } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+function colourHash(filepath) {
+    // Matches scripts/generate-log.py exactly: low three bytes of the MD5
+    // integer (i.e. the digest's last three bytes, in reverse order).
+    const hex = crypto.createHash('md5').update(extString(filepath)).digest('hex');
+    return (hex.slice(-2) + hex.slice(-4, -2) + hex.slice(-6, -4)).toUpperCase();
+}
+
+function extString(filepath) {
+    const idx = filepath.lastIndexOf('.');
+    return idx >= 0 ? filepath.slice(idx + 1) : '';
+}
+
+function parseArgs() {
+    const argv = process.argv.slice(2);
+    const args = {
+        repo: null, output: null, exclude: [], authorTime: false, branch: null, base: null,
+    };
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === '-o' || a === '--output') args.output = argv[++i];
+        else if (a === '-e' || a === '--exclude') args.exclude.push(argv[++i]);
+        else if (a === '--author-time') args.authorTime = true;
+        else if (a === '-b' || a === '--branch') args.branch = argv[++i];
+        else if (a === '--base') args.base = argv[++i];
+        else if (!a.startsWith('-') && !args.repo) args.repo = a;
+        else { console.error(`Unknown argument: ${a}`); process.exit(2); }
+    }
+    if (!args.repo) {
+        console.error('Usage: node bin/generate-log.js <repo-path> [--output <file>] [--exclude <pattern>] [--branch <name>] [--base <ref>]');
+        process.exit(2);
+    }
+    return args;
+}
+
+// Translate a fnmatch-style glob (*, ?, [seq], [!seq]) to a RegExp.
+function globToRegExp(glob) {
+    let out = '';
+    for (let i = 0; i < glob.length; i++) {
+        const c = glob[i];
+        if (c === '*') out += '.*';
+        else if (c === '?') out += '.';
+        else if (c === '[') {
+            let j = i + 1;
+            if (glob[j] === '!') j++;
+            if (glob[j] === ']') j++;
+            while (j < glob.length && glob[j] !== ']') j++;
+            if (j >= glob.length) out += '\\[';
+            else {
+                let stuff = glob.slice(i + 1, j);
+                if (stuff.startsWith('!')) stuff = '^' + stuff.slice(1);
+                out += '[' + stuff.replace(/\\/g, '\\\\') + ']';
+                i = j;
+            }
+        } else {
+            out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+        }
+    }
+    return new RegExp('^' + out + '$');
+}
+
+function matchesExclusions(filepath, patterns) {
+    for (const pat of patterns) {
+        const re = globToRegExp(pat);
+        if (re.test(filepath) || re.test(path.basename(filepath))) return true;
+    }
+    return false;
+}
+
+function expandNumstatRename(pathspec) {
+    if (!pathspec.includes(' => ')) return [pathspec, pathspec];
+    const braceIdx = pathspec.indexOf('{');
+    const closeIdx = pathspec.indexOf('}');
+    if (braceIdx >= 0 && closeIdx > braceIdx) {
+        const pre = pathspec.slice(0, braceIdx);
+        const mid = pathspec.slice(braceIdx + 1, closeIdx);
+        const post = pathspec.slice(closeIdx + 1);
+        const [oldMid, newMid] = mid.split(' => ');
+        return [pre + oldMid + post, pre + newMid + post];
+    }
+    const [oldPath, newPath] = pathspec.split(' => ');
+    return [oldPath, newPath];
+}
+
+function runGitLog(repoPath, branch, authorTime, base) {
+    const timeFormat = authorTime ? '%at' : '%ct';
+    const cmd = [
+        'git', 'log', '--reverse', '--numstat', '-M',
+        '--pretty=format:user:%aN%n' + timeFormat + '%n%H',
+    ];
+    if (base) {
+        cmd.push(branch ? `${base}..${branch}` : `${base}..HEAD`);
+    } else if (branch) {
+        cmd.push('--first-parent', branch);
+    }
+    return execFileSync(cmd[0], cmd.slice(1), { cwd: repoPath, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
+}
+
+function parseNumstatLog(output, excludePatterns, seedLoc) {
+    const lines = output.split('\n');
+    const entries = [];
+    const fileLocs = new Map();
+    const fileCounts = new Map();
+    const seenFiles = new Set();
+    let i = 0;
+
+    while (i < lines.length) {
+        const line = lines[i++];
+        if (!line.startsWith('user:')) continue;
+        const username = line.slice(5);
+        if (i >= lines.length) break;
+        const timestamp = lines[i++].trim();
+        if (!timestamp) break;
+        const timestampInt = parseInt(timestamp, 10);
+        if (Number.isNaN(timestampInt)) continue;
+
+        let commitHash = '';
+        if (i < lines.length && !lines[i].startsWith('user:')) {
+            commitHash = lines[i].trim();
+            i++;
+        }
+
+        const commitFiles = [];
+        while (i < lines.length) {
+            const numstatLine = lines[i++];
+            if (numstatLine.startsWith('user:')) { i--; break; }
+            if (!numstatLine.trim()) continue;
+            const parts = numstatLine.split('\t');
+            if (parts.length < 3) continue;
+            const [addedStr, removedStr, pathspec] = parts;
+            const [oldPath, filepath] = expandNumstatRename(pathspec);
+            const isRename = oldPath !== filepath;
+
+            if (matchesExclusions(filepath, excludePatterns)) continue;
+
+            if (addedStr === '-' || removedStr === '-') {
+                if (isRename && fileLocs.has(oldPath)) {
+                    fileLocs.set(filepath, fileLocs.get(oldPath));
+                    fileLocs.delete(oldPath);
+                    fileCounts.set(filepath, fileCounts.get(oldPath) || 0);
+                    fileCounts.delete(oldPath);
+                } else if (!fileLocs.has(filepath)) {
+                    fileLocs.set(filepath, 0);
+                }
+                seenFiles.add(filepath);
+                continue;
+            }
+
+            const added = parseInt(addedStr, 10);
+            const removed = parseInt(removedStr, 10);
+            if (Number.isNaN(added) || Number.isNaN(removed)) continue;
+
+            let isNew = !seenFiles.has(filepath);
+            if (isRename && seenFiles.has(oldPath)) {
+                fileLocs.set(filepath, fileLocs.get(oldPath) || 0);
+                fileLocs.delete(oldPath);
+                fileCounts.set(filepath, fileCounts.get(oldPath) || 0);
+                fileCounts.delete(oldPath);
+                isNew = false;
+            }
+
+            if (isNew && seedLoc && commitHash) {
+                const seed = seedLoc(commitHash, filepath);
+                if (seed > 0) fileLocs.set(filepath, seed);
+            }
+
+            const prevLoc = fileLocs.get(filepath) || 0;
+            let newLoc = prevLoc + added - removed;
+
+            let action;
+            if (isNew && prevLoc === 0 && newLoc > 0) {
+                action = 'A';
+            } else if (newLoc <= 0) {
+                if (isNew) {
+                    seenFiles.add(filepath);
+                    fileLocs.set(filepath, 0);
+                    continue;
+                }
+                action = 'D';
+                newLoc = 0;
+            } else {
+                action = 'M';
+            }
+
+            seenFiles.add(filepath);
+            fileLocs.set(filepath, newLoc);
+            fileCounts.set(filepath, (fileCounts.get(filepath) || 0) + 1);
+            commitFiles.push([timestampInt, username, action, filepath, newLoc, fileCounts.get(filepath)]);
+        }
+        entries.push(...commitFiles);
+    }
+    return entries;
+}
+
+function main() {
+    const args = parseArgs();
+    const repoPath = path.resolve(args.repo);
+
+    if (!fs.existsSync(path.join(repoPath, '.git'))) {
+        console.error(`Error: ${repoPath} is not a git repository`);
+        process.exit(1);
+    }
+
+    if (args.exclude.length === 0) {
+        const excludeFile = path.join(repoPath, '.stat_exclude');
+        if (fs.existsSync(excludeFile) && fs.statSync(excludeFile).isFile()) {
+            for (const line of fs.readFileSync(excludeFile, 'utf-8').split('\n')) {
+                const t = line.trim();
+                if (t && !t.startsWith('#')) args.exclude.push(t);
+            }
+        }
+    }
+
+    let branchName = args.branch;
+    if (!branchName) {
+        try {
+            branchName = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoPath, encoding: 'utf-8' }).trim() || 'main';
+        } catch (e) {
+            branchName = 'main';
+        }
+    }
+
+    let seedLoc = null;
+    if (args.branch || args.base) {
+        seedLoc = (commitHash, filepath) => {
+            try {
+                const out = execFileSync('git', ['show', `${commitHash}^:${filepath}`], { cwd: repoPath, maxBuffer: 256 * 1024 * 1024 });
+                let count = 0;
+                for (const byte of out) if (byte === 10) count++;
+                return count;
+            } catch (e) {
+                return 0;
+            }
+        };
+    }
+
+    let raw;
+    try {
+        raw = runGitLog(repoPath, args.branch, args.authorTime, args.base);
+    } catch (e) {
+        console.error(`Error: git log failed: ${e.message}`);
+        process.exit(1);
+    }
+
+    const entries = parseNumstatLog(raw, args.exclude, seedLoc);
+    const outLines = entries.map(([ts, user, action, filepath, loc, count]) =>
+        `${ts}|${user}|${action}|${filepath}|${loc}|${count}|${colourHash(filepath)}|${branchName}`);
+
+    if (args.output) {
+        fs.writeFileSync(args.output, outLines.join('\n') + (outLines.length ? '\n' : ''));
+    } else {
+        for (const l of outLines) process.stdout.write(l + '\n');
+    }
+    console.error(`\nGenerated ${entries.length} log entries`);
+}
+
+main();

@@ -26,7 +26,7 @@ if (!python) {
 console.log('[tests] module tests via node --test');
 const r2 = spawnSync(
     process.execPath,
-    ['--experimental-default-type=module', '--test', 'tests/test_modules.mjs'],
+    ['--experimental-default-type=module', '--test', 'tests/test_modules.mjs', 'tests/test_generator.mjs'],
     { stdio: 'inherit' },
 );
 if (r2.status !== 0) failed = true;
