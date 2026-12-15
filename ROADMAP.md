@@ -1,0 +1,77 @@
+# phource roadmap
+
+Saved from the 2026-12-14 project audit. Check items off as they land.
+Engine: public/phource.js (single file, ~3,070 lines). Debug hooks:
+window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
+
+## P0 - usable by anyone in two minutes
+
+- [ ] First-run experience: no more silent demo data. If public/phource.log is
+      missing, show a clear "demo data" banner (the bundled gource test log is
+      demo content, not the visitor's repo). CLI path (bin/phource.js) already
+      generates a log before starting the server.
+- [ ] Fix `npm run gen-log`: it calls python3 (broken Windows Store stub).
+      Route it through bin/phource.js --generate-only, which reuses the
+      working python detection.
+- [ ] Load logs without the server filesystem: ?log=<url> query param,
+      drag-and-drop a .phource/.log file anywhere on the page, and a
+      "Load log..." file picker. Enables static hosting (e.g. GitHub Pages demo).
+- [ ] Generator correctness (scripts/generate-log.py):
+      - Renames: enable -M rename detection in numstat parsing; a rename
+        moves the loc/count entry to the new path instead of delete+add.
+      - Binaries: skip entirely (currently emit phantom D/loc 0 entries).
+      - Branch mode: seed prev_loc for first-seen files from the parent
+        commit (git show <hash>^:<path> line count) so pre-existing files
+        report M with correct loc, not A with delta-only loc.
+      - Collapse the dead identical if/else on file_counts.
+      - Actions still inferred from loc crossing zero; exact status letters
+        would need --name-status too (defer unless renames handling needs it).
+- [ ] Remove the 3,000-file ceiling: FILE_INSTANCES_CAPACITY is fixed and
+      addFileInstance has no overflow guard. Size the InstancedMesh from the
+      distinct branch-prefixed path count in the loaded log (computed at load,
+      before first mesh creation), and guard addFileInstance anyway.
+
+## P1 - make it a tool, not a toy
+
+- [ ] Export: video/GIF recording of the canvas (MediaRecorder) + PNG snapshot
+      button. This is gource's killer use (READMEs, talks).
+- [ ] LOC chart interactivity: hover crosshair with date/total readout,
+      click-to-scrub to that timestamp.
+- [ ] Insight layer: click file/directory -> stats panel (loc, commits,
+      last touched, top authors); top-churned-files list; author leaderboard;
+      search box to find/highlight a file; focus mode (dim all but one
+      user/team) - also on README roadmap.
+- [ ] PR mode (README roadmap): load base branch + a PR diff as one batch to
+      show where the PR lands vs main and likely conflict areas. Considered
+      the strongest wedge feature (branch divergence review).
+- [ ] Playback speed control (SECONDS_PER_COMMIT is hardcoded 0.5s) and
+      optional day-batching for huge histories.
+
+## P2 - robustness
+
+- [ ] Split public/phource.js into modules (data/replay, layout, scene,
+      UI/chart). Remove dead stubs colourHash/hexToColor/getHeatColor
+      (all return white) or restore an optional colour mode.
+- [ ] Tests: generator tests against a fixture git repo (add/modify/delete/
+      rename/binary/branch), replay tests for the LOC series. Add CI syntax
+      check. tests/ currently holds only a data file.
+- [ ] Freeze camera behaviour: long revert history around horizon lock /
+      predictive zoom. Add auto/locked/free camera toggle instead of more
+      camera magic.
+- [ ] Perf for 100k-entry logs: beam pooling/instancing (currently one mesh
+      per action).
+- [ ] Docs hygiene: sync README with reality (beams are A blue / M purple /
+      D red; files always white), prune examples/ (35 screenshots) to a few,
+      keep IMPLEMENTATION_LOG.md as the session history.
+
+## Positioning
+
+"gource for code review and archaeology," not a prettier gource.
+Wedges: (a) PR/branch divergence and merge-risk review, (b) codebase
+archaeology/onboarding (hotspots, dead zones, bus-factor files).
+Avoid: generic analytics dashboards, more camera features, framework rewrites.
+
+## Status
+
+- 2026-12-14: audit done, roadmap saved. P0 in progress.
+- LOC history chart landed in 941a96e (upper-right overlay, live-total replay).
