@@ -232,4 +232,9 @@ Avoid: generic analytics dashboards, more camera features, framework rewrites.
 - 2026-12-15: P2 complete - docs hygiene done. All P0/P1/P2 items shipped.
 - 2026-12-15: second audit done; P3 roadmap drafted (distribution, wedge,
   scale proof, launch) - awaiting review before starting.
+- 2026-12-15: P3.1 complete - Node generator (byte-parity with Python),
+  temp-dir CLI log paths, npm phource@0.1.0 published + npx verified,
+  GitHub Pages demo live (fictional NovaStore). Also fixed CI (never
+  green: timezone-naive fixture dates) and Pages deploy (artifact
+  propagation retry, relative importmap for subpath hosting).
 - LOC history chart landed in 941a96e (upper-right overlay, live-total replay).
