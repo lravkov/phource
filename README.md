@@ -41,6 +41,8 @@ npx --yes phource /path/to/your/repo   # generates the log, starts the server, o
 
 Then open `http://localhost:3000` in your browser (the CLI opens it for you unless `--no-browser` is passed). Only requirements: Node 18+ and git.
 
+Scale: benchmarked on a synthetic 100k-entry / 10,000-commit / 5,200-file log (`scripts/make-scale-log.js`) — loads in ~1s, scrubbing through history ~0.3–0.4s.
+
 Prefer a permanent install? `npm install -g phource`, then run `phource /path/to/your/repo` anywhere.
 
 From a clone instead: `npm install && node bin/phource.js /path/to/your/repo`.

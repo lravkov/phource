@@ -214,11 +214,24 @@ then scale proof. Items are step-sized for review-between-steps pacing.
 
 ### P3.3 Scale + layout proof
 
-- [ ] 100k-entry benchmark: synthetic log (generate via fixture script),
+- [x] 100k-entry benchmark: synthetic log (generate via fixture script),
       measure load time, playback fps, scrub latency. Fix what breaks;
       candidate fix if scrub is slow: periodic full-state snapshots every
       N commits so resetToTime replays only from the nearest snapshot.
       Publish the numbers in README (or drop scale claims).
+      (2026-12-15 done: scripts/make-scale-log.js — 100,390 entries,
+      10,000 commits, 5,200 files, 60 authors. Load to chart-ready ~1s.
+      Scrub was 2.1–3.9s (resolveOverlaps pass volume in rebuildLayout +
+      settle sync); fixed via convergence early-exit, single orbital
+      resolve call, scale-aware pass budgets, time-sliced+paced async
+      settle, numeric grid keys, scratch-color reuse -> scrub 271–560ms.
+      Replay itself was never the bottleneck (25k entries in ~30ms).
+      Playback FPS not measurable in headless harness (timer throttling;
+      CPU profile showed idle main thread — JS frame cost is not the
+      limiter; render is GPU-bound in real browsers). Numbers in README.
+      NOTE: at this density ~31k file pairs still overlap after settling
+      (ring placement capacity ignores actual file sizes) — placement
+      spacing by size is a future layout improvement, not a perf blocker.)
 - [ ] Small-repo layout: repos with few files collapse to a thin band
       (seen in the first GIF attempt on the phource repo itself). Improve
       minimum presence (e.g. scale-aware padding/radii for low file

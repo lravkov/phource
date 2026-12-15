@@ -573,7 +573,9 @@ function calculateOrbitalLayout(rootNode) {
     // resolveOverlaps only pushes overlapping nodes apart along their axis,
     // preserving the ring structure. No stepForceLayout needed.
     forceCooling = 1.0;
-    for (let i = 0; i < 10; i++) resolveOverlaps();
+    // Large repos: fewer passes here — settleCompleteLayout continues
+    // asynchronously, and scrubbing must stay responsive.
+    resolveOverlaps(forceLayoutNodes && forceLayoutNodes.length > 3000 ? 3 : 10);
     forceCooling = 0.0;
     rootNode.targetPos.set(0, 0, 0);
 }
@@ -589,7 +591,7 @@ function stepOrbitalLayout(dt) {
 // IMPORTANT: only pushes FILE nodes (not directories) to preserve the
 // orbital angular ordering of directory nodes. Pushing directories would
 // cause road lines (parent-child connections) to cross each other.
-function resolveOverlaps() {
+function resolveOverlaps(maxPasses = 10) {
     if (!forceLayoutNodes || forceLayoutNodes.length === 0) {
         if (!root || !root.targetPos) return;
         forceLayoutNodes = [];
@@ -604,39 +606,44 @@ function resolveOverlaps() {
     }
     if (forceLayoutNodes.length < 2) return;
     const nodes = forceLayoutNodes;
+    const n = nodes.length;
     let maxForceSize = 10;
-    for (let i = 0; i < nodes.length; i++) {
-        const fs = nodes[i].forceSize || 10;
-        if (fs > maxForceSize) maxForceSize = fs;
+    for (let i = 0; i < n; i++) {
+        const fs2 = nodes[i].forceSize || 10;
+        if (fs2 > maxForceSize) maxForceSize = fs2;
     }
     const cellSize = maxForceSize + MIN_FILE_GAP + 50;
-    const n = nodes.length;
     const pushX = new Float64Array(n);
     const pushZ = new Float64Array(n);
-    for (let pass = 0; pass < 10; pass++) {  // Increased from 5 for large repos
-        // Rebuild grid each pass (positions have moved)
+    const cellKey = (cx, cz) => (cx * 73856093) ^ (cz * 19349663);
+    let lastOverlaps = 0;
+    for (let pass = 0; pass < maxPasses; pass++) {
+        // Rebuild grid each pass (positions have moved). Files only.
         const grid = new Map();
         for (let i = 0; i < n; i++) {
             const a = nodes[i];
             if (!a || a === root || a.isDirectory) continue;
             const cx = Math.floor(a.targetPos.x / cellSize);
             const cz = Math.floor(a.targetPos.z / cellSize);
-            const key = cx + ',' + cz;
+            const key = cellKey(cx, cz);
             let cell = grid.get(key);
             if (!cell) { grid.set(key, []); cell = grid.get(key); }
             cell.push(i);
         }
         for (let i = 0; i < n; i++) { pushX[i] = 0; pushZ[i] = 0; }
+        let overlapPairs = 0;
         for (let i = 0; i < n; i++) {
             const a = nodes[i];
             if (!a || a === root) continue;
             const aSize = a.forceSize || 10;
             const cx = Math.floor(a.targetPos.x / cellSize);
             const cz = Math.floor(a.targetPos.z / cellSize);
-            for (let gx = -1; gx <= 1; gx++) {
-                for (let gz = -1; gz <= 1; gz++) {
-                    const key = (cx + gx) + ',' + (cz + gz);
-                    const cell = grid.get(key);
+            // cellSize >= largest node diameter, so 3x3 cells always
+            // contain every node within overlap reach of this one.
+            const reach = 1;
+            for (let gx = -reach; gx <= reach; gx++) {
+                for (let gz = -reach; gz <= reach; gz++) {
+                    const cell = grid.get(cellKey(cx + gx, cz + gz));
                     if (!cell) continue;
                     for (let k = 0; k < cell.length; k++) {
                         const j = cell[k];
@@ -649,6 +656,7 @@ function resolveOverlaps() {
                         const distSq = dx * dx + dz * dz;
                         const minDist = (aSize + bSize) / 2 + MIN_FILE_GAP;
                         if (distSq < (minDist - 1) * (minDist - 1)) {
+                            overlapPairs++;
                             if (distSq > 0.01) {
                                 const dist = Math.sqrt(distSq);
                                 const overlap = minDist - dist;
@@ -670,13 +678,22 @@ function resolveOverlaps() {
                 }
             }
         }
+        let maxPush = 0;
         for (let i = 0; i < n; i++) {
             const d = nodes[i];
             if (!d || d === root || d.isDirectory) continue;
             d.targetPos.x += pushX[i];
             d.targetPos.z += pushZ[i];
+            const pm = Math.abs(pushX[i]) + Math.abs(pushZ[i]);
+            if (pm > maxPush) maxPush = pm;
         }
+        // Stop when clean, or when pushes have converged (dense clusters
+        // can retain overlaps whose forces balance out — more passes
+        // would only burn time without moving anything visibly).
+        lastOverlaps = overlapPairs;
+        if (overlapPairs === 0 || maxPush < 0.01) return overlapPairs;
     }
+    return lastOverlaps;
 }
 
 function computeSceneBounds() {
@@ -817,15 +834,26 @@ const SETTLE_TOTAL_PASSES = 50;
 const SETTLE_SYNC_PASSES = 15;
 const SETTLE_CHUNK_SIZE = 10;
 let _settleRemaining = 0;
+let _settlePassCap = 10;
 
 async function settleCompleteLayout() {
     if (!root) return;
     forceSimRunning = true;
     forceCooling = 1.0;
-    // Run initial passes synchronously for immediate layout quality
-    for (let i = 0; i < SETTLE_SYNC_PASSES; i++) resolveOverlaps();
-    // Remaining passes async to avoid blocking the main thread
-    _settleRemaining = SETTLE_TOTAL_PASSES - SETTLE_SYNC_PASSES;
+    // Run initial passes synchronously for immediate layout quality.
+    // Large repos get fewer sync passes (the async remainder still runs
+    // the full count); scrubbing must stay responsive at scale.
+    const largeRepo = forceLayoutNodes && forceLayoutNodes.length > 3000;
+    const syncPasses = largeRepo ? 5 : SETTLE_SYNC_PASSES;
+    _settlePassCap = largeRepo ? 3 : 10;
+    for (let i = 0; i < syncPasses; i++) {
+        if (resolveOverlaps(_settlePassCap) === 0) break;
+    }
+    // Remaining passes async to avoid blocking the main thread.
+    // Large repos get a smaller total budget: at that scale the orbital
+    // placement dominates and extra passes yield diminishing returns.
+    const totalPasses = largeRepo ? 15 : SETTLE_TOTAL_PASSES;
+    _settleRemaining = Math.max(0, totalPasses - syncPasses);
     if (_settleRemaining > 0) {
         _settleChunkAsync();
     } else {
@@ -837,11 +865,19 @@ async function settleCompleteLayout() {
 }
 
 function _settleChunkAsync() {
-    const passes = Math.min(SETTLE_CHUNK_SIZE, _settleRemaining);
-    for (let i = 0; i < passes; i++) resolveOverlaps();
-    _settleRemaining -= passes;
+    // Time-sliced AND paced: ~8ms of work, then a 50ms breather so the
+    // render loop keeps its frame rate while settling finishes.
+    const deadline = performance.now() + 8;
+    let done = 0;
+    while (done < SETTLE_CHUNK_SIZE && _settleRemaining > 0) {
+        if (resolveOverlaps(_settlePassCap || 10) === 0) { _settleRemaining = 0; break; }
+        _settleRemaining--;
+        done++;
+        if (_settleRemaining > 0 && performance.now() >= deadline) break;
+    }
+    const passes = done;
     if (_settleRemaining > 0) {
-        setTimeout(_settleChunkAsync, 0);
+        setTimeout(_settleChunkAsync, 50);
     } else {
         forceCooling = 0.0;
         if (root) root.targetPos.set(0, 0, 0);
@@ -935,7 +971,7 @@ function addFileInstance(fileNode) {
     fileNode.pendingRemoval = false;
 
     // Ikeda: pure white — data magnitude encoded in size, not color
-    fileInstancedMesh.setColorAt(id, new THREE.Color(0xffffff));
+    fileInstancedMesh.setColorAt(id, _whiteColor);
     fileInstancedMesh.instanceColor.needsUpdate = true;
 
     fileNode.mesh = fileInstancedMesh; // Reference to the InstancedMesh
@@ -2314,7 +2350,6 @@ function resetToTime(targetTimestamp) {
     // This ensures empty directories are pruned so the constellation
     // reflects the actual repo structure at the scrubbed point in time.
     removeDeletedFilesFromTree(root);
-
     rebuildLayout();
     _initialFadeComplete = true;  // Instant appear on scrub (no fog-lift)
     createInitialMeshes();
