@@ -182,10 +182,16 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       backend-first-then-API fallback in the same paste box. Verified on
       static hosting (no backend): Hello-World#11923 loaded via API mode
       with the same seeded result as clone mode.)
-- [ ] Shareable view state in the URL: log source, time fraction, camera
+- [x] Shareable view state in the URL: log source, time fraction, camera
       mode, focus author, selected file - round-tripped on load and
       updated (debounced) on change. Every screenshot/GIF post can then
       link to the exact moment.
+      (2026-12-15 shipped: params log/branchLog/pr/demo/t/cam/focus/sel/
+      speed/day round-tripped via replaceState on discrete changes
+      (camera, focus, selection, scrub, play/pause, speed, day, PR load);
+      restored on load in cam->focus->day->t->sel order; ?pr= deep link
+      skips the default log and loads the PR directly. Token never enters
+      the URL. Verified by browser round-trip.)
 - [ ] In-app GIF export: productize the frame capture used for the README
       GIF (captureFrame + Recorder-style loop) with a client-side GIF
       encoder; offer GIF alongside PNG/WebM in the scrubber bar.

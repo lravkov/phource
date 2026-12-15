@@ -2080,6 +2080,7 @@ function setupScene() {
                     resetToTime(minTimestamp);
                 }
                 updatePlayPauseButton();
+                writeUrlState();
             });
         }
 
@@ -2327,6 +2328,7 @@ function resetToTime(targetTimestamp) {
     // Scrub rebuilds all file nodes: drop stale selection, re-apply focus tint
     selectedNode = null;
     refreshInstanceColorsForFocus();
+    writeUrlState();
     if (loadingElement) loadingElement.style.display = 'none';
     if (dateElement) dateElement.style.display = 'block';
 }
@@ -2380,6 +2382,7 @@ function setFocusAuthor(name) {
     const sel = document.getElementById('stats-focus-select');
     if (sel) sel.value = focusAuthor || '';
     refreshInstanceColorsForFocus();
+    writeUrlState();
 }
 
 const _whiteColor = new THREE.Color(0xffffff);
@@ -2528,6 +2531,7 @@ function selectFileByPath(path) {
     selectedNode = liveNode;
     ensureSelectionHalo();
     refreshInstanceColorsForFocus();
+    writeUrlState();
     const fs = perFileStats.get(path);
     if (fs) showFileStats(fs, liveNode);
     else if (liveNode) {
@@ -2543,6 +2547,7 @@ function selectNode(nodeData, type) {
     selectedNode = nodeData || null;
     ensureSelectionHalo();
     refreshInstanceColorsForFocus();
+    writeUrlState();
     if (!nodeData) return;
     if (type === 'File') {
         const fs = perFileStats.get(nodeData.fullPath);
@@ -2555,6 +2560,7 @@ function selectNode(nodeData, type) {
 function clearSelection() {
     selectedNode = null;
     refreshInstanceColorsForFocus();
+    writeUrlState();
     const el = document.getElementById('stats-content');
     if (el) el.innerHTML = 'Click a file or directory in the scene,<br>or pick from the leaderboards below.';
 }
@@ -2742,16 +2748,79 @@ function setCameraMode(mode) {
     }
     const sel = document.getElementById('camera-mode-select');
     if (sel) sel.value = mode;
+    writeUrlState();
     return cameraMode;
+}
+
+// === Shareable URL state ===
+// Source params (log/branchLog/pr/demo) are tracked in urlState and mutated
+// by loaders; view params (t/cam/focus/sel/speed/day) are serialized from
+// live state on every discrete change. The GitHub token is NEVER written
+// to the URL (it lives in localStorage only).
+let urlState = { log: null, branchLog: null, pr: null, demo: false };
+
+function writeUrlState() {
+    const qs = new URLSearchParams();
+    if (urlState.log) qs.set('log', urlState.log);
+    if (urlState.branchLog) qs.set('branchLog', urlState.branchLog);
+    if (urlState.pr) qs.set('pr', urlState.pr);
+    if (urlState.demo) qs.set('demo', '1');
+    if (logEntries.length && maxTimestamp > minTimestamp) {
+        const frac = Math.min(1, Math.max(0, (simTime - minTimestamp) / (maxTimestamp - minTimestamp)));
+        qs.set('t', String(Math.round(frac * 10000) / 10000));
+    }
+    if (cameraMode !== 'auto') qs.set('cam', cameraMode);
+    if (focusAuthor) qs.set('focus', focusAuthor);
+    if (selectedNode && selectedNode.fullPath) qs.set('sel', selectedNode.fullPath);
+    if (playbackSpeed !== 1) qs.set('speed', String(playbackSpeed));
+    if (batchByDay) qs.set('day', '1');
+    const s = qs.toString();
+    window.history.replaceState(null, '', s ? ('?' + s) : window.location.pathname);
+}
+
+function selectByPath(p) {
+    if (selectFileByPath(p)) return true;
+    let found = null;
+    (function walk(n) {
+        if (found || !n || !n.isDirectory) return;
+        if (n.fullPath === p) { found = n; return; }
+        n.childDirectories.forEach(walk);
+    })(root);
+    if (found) { selectNode(found, 'Directory'); return true; }
+    return false;
+}
+
+// Apply view params once after the initial load (and any ?pr= load):
+// camera -> focus -> day -> time scrub -> selection (order matters:
+// scrubbing rebuilds nodes, so selection must come after the time jump).
+function applyUrlState() {
+    const params = new URLSearchParams(window.location.search);
+    const cam = params.get('cam');
+    if (['auto', 'locked', 'free'].includes(cam)) setCameraMode(cam);
+    const focus = params.get('focus');
+    if (focus) setFocusAuthor(focus);
+    if (params.get('day') === '1') {
+        batchByDay = true;
+        const cb = document.getElementById('day-batch-checkbox');
+        if (cb) cb.checked = true;
+    }
+    const t = parseFloat(params.get('t'));
+    if (Number.isFinite(t) && logEntries.length) {
+        const frac = Math.min(1, Math.max(0, t));
+        resetToTime(minTimestamp + frac * (maxTimestamp - minTimestamp));
+    }
+    const sel = params.get('sel');
+    if (sel) selectByPath(sel);
 }
 
 function setupPlaybackUI() {
     const speedSel = document.getElementById('speed-select');
     if (speedSel) speedSel.addEventListener('change', () => {
         playbackSpeed = parseFloat(speedSel.value) || 1;
+        writeUrlState();
     });
     const dayBox = document.getElementById('day-batch-checkbox');
-    if (dayBox) dayBox.addEventListener('change', () => { batchByDay = !!dayBox.checked; });
+    if (dayBox) dayBox.addEventListener('change', () => { batchByDay = !!dayBox.checked; writeUrlState(); });
     const snapBtn = document.getElementById('snapshot-btn');
     if (snapBtn) snapBtn.addEventListener('click', snapshotPNG);
     const recBtn = document.getElementById('record-btn');
@@ -2766,6 +2835,9 @@ function setupPlaybackUI() {
 // process the initial timestamp batch silently, fade in.
 
 function loadEntriesFromText(text, branchName = 'main', replace = true) {
+    // Content now lives in memory; drop addressable source params.
+    urlState.log = null;
+    urlState.branchLog = null;
     const rawEntries = parseLogText(text);
     if (rawEntries.length === 0) {
         if (loadingElement) {
@@ -2874,12 +2946,16 @@ async function loadPrFromUrl(url) {
         const branchText = await (await fetch(`/api/pr/${info.id}/branch.log`)).text();
         loadEntriesFromText(branchText, 'branch', false);
         setStatus(`PR loaded (local backend): ${info.baseEntries} base + ${info.branchEntries} PR entries (${info.baseBranch} vs ${info.headBranch})`);
+        urlState.pr = url;
+        writeUrlState();
         return;
     } catch (backendErr) {
         setStatus(`Local backend unavailable (${backendErr.message}) - trying GitHub API mode...`);
     }
     try {
         await loadPrViaApi(parsed.owner, parsed.repo, parsed.pr, setStatus);
+        urlState.pr = url;
+        writeUrlState();
     } catch (apiErr) {
         setStatus('PR load failed: ' + apiErr.message);
     }
@@ -3045,6 +3121,11 @@ async function init() {
         const params = new URLSearchParams(window.location.search);
         const logParam = params.get('log');
         const branchLogParam = params.get('branchLog');
+        urlState.log = logParam;
+        urlState.branchLog = branchLogParam;
+        urlState.pr = params.get('pr');
+        urlState.demo = params.has('demo');
+        const pendingPr = params.get('pr');
         // Optional demo mode (?demo=1, used by the hosted Pages demo): show a
         // banner making clear the data is fictional sample generated log.
         if (params.has('demo') || logParam === 'demo.log') {
@@ -3059,7 +3140,9 @@ async function init() {
             window.__phourceDebug.setSpeed(speedParam);
         }
         let usedDemoFallback = false;
-        if (logParam) {
+        if (pendingPr) {
+            // ?pr= present: skip the default log; PR load below replaces it.
+        } else if (logParam) {
             await loadLog(logParam, 'main');
         } else {
             try {
@@ -3075,7 +3158,7 @@ async function init() {
         }
 
         // Load secondary branch log for side-by-side comparison (if it exists)
-        try {
+        if (!pendingPr) try {
             await loadLog(branchLogParam || 'phource-branch.log', 'branch');
         } catch (e) {
             // No secondary branch log — single-branch mode is fine
@@ -3161,6 +3244,8 @@ async function init() {
         loadingElement.style.display = 'none';
         dateElement.style.display = 'block';
         if (scrubberElement) scrubberElement.parentElement.classList.remove('hidden');
+        if (pendingPr) await loadPrFromUrl(pendingPr);
+        applyUrlState();
     } catch (error) {
         console.error('phource init error:', error);
         loadingElement.textContent = `Error: ${error.message}`;
