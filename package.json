@@ -35,6 +35,7 @@
     "public/js/statsmodel.js",
     "public/js/locchartdraw.js",
     "public/js/prlog.js",
+    "public/js/gifenc.js",
     "public/js/three/three.module.js",
     "public/js/three/addons/controls/OrbitControls.js",
     "public/test-gource-log.phource",

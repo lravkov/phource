@@ -192,9 +192,15 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       restored on load in cam->focus->day->t->sel order; ?pr= deep link
       skips the default log and loads the PR directly. Token never enters
       the URL. Verified by browser round-trip.)
-- [ ] In-app GIF export: productize the frame capture used for the README
+- [x] In-app GIF export: productize the frame capture used for the README
       GIF (captureFrame + Recorder-style loop) with a client-side GIF
       encoder; offer GIF alongside PNG/WebM in the scrubber bar.
+      (2026-12-15 shipped: public/js/gifenc.js dependency-free GIF89a
+      encoder (global median-cut palette + LZW, spec-decoder round-trip
+      tested); GIF button plays history from start at boosted speed with
+      camera locked, captures every 100ms (max 240 frames), restores
+      time/camera/speed/pause afterwards, downloads phource.gif.
+      Verified in-browser on demo log: 29 frames/253KB, state restored.)
 - [ ] Legend/help overlay ("?" button): beam colours, camera modes,
       focus, day-batching, keyboard shortcuts (add space=play/pause,
       arrow keys=scrub, 1/2/3=camera modes while in there).

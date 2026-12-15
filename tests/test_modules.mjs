@@ -12,6 +12,7 @@ import {
 import { buildStatsData } from '../public/js/statsmodel.js';
 import { drawLocChartTo } from '../public/js/locchartdraw.js';
 import { parsePrUrl, buildPrLogLines, buildSnapshotLines } from '../public/js/prlog.js';
+import { encodeGif } from '../public/js/gifenc.js';
 
 const SAMPLE = [
     '1700000000|Ann|A|src/a.py|100|1|ABCDEF|main',
@@ -160,4 +161,100 @@ test('buildSnapshotLines emits A entries with estimated LOC, skips non-blobs', (
         '1000|Ann|A|src/a.py|10|1||main',
         '1000|Ann|A|README.md|2|1||main',
     ]);
+});
+
+// --- gifenc: structural checks + LZW round-trip via a spec decoder ---
+
+function gifLzwDecode(bytes, minCode) {
+    const clear = 1 << minCode, eoi = clear + 1;
+    let table, codeSize, next;
+    const reset = () => { table = []; for (let i = 0; i < clear; i++) table.push([i]); table.push(null, null); codeSize = minCode + 1; next = eoi + 1; };
+    reset();
+    const out = [];
+    let bitPos = 0;
+    const readCode = () => {
+        let val = 0;
+        for (let i = 0; i < codeSize; i++) {
+            const byteIdx = bitPos >> 3;
+            if (byteIdx >= bytes.length) return -1;
+            val |= ((bytes[byteIdx] >> (bitPos & 7)) & 1) << i;
+            bitPos++;
+        }
+        return val;
+    };
+    let prev = null;
+    while (true) {
+        const code = readCode();
+        if (code === -1 || code === eoi) break;
+        if (code === clear) { reset(); prev = null; continue; }
+        let entry;
+        if (table[code]) entry = table[code];
+        else if (code === next && prev) entry = [...prev, prev[0]];
+        else throw new Error('bad code ' + code);
+        out.push(...entry);
+        if (prev) {
+            table[next++] = [...prev, entry[0]];
+            if (next === (1 << codeSize) && codeSize < 12) codeSize++;
+        }
+        prev = entry;
+    }
+    return out;
+}
+
+function gifFrameIndices(buf) {
+    // Returns {palette, frames:[[indices...], ...]} for our encoder's layout.
+    let p = 6;
+    const packed = buf[p + 4];
+    const gctSize = packed & 0x80 ? 2 ** ((packed & 7) + 1) : 0;
+    p += 7;
+    const palette = [];
+    for (let i = 0; i < gctSize; i++) { palette.push([buf[p], buf[p + 1], buf[p + 2]]); p += 3; }
+    const frames = [];
+    while (p < buf.length && buf[p] !== 0x3B) {
+        if (buf[p] === 0x21) { // extension: skip sub-blocks
+            p += 2;
+            while (true) { const sz = buf[p++]; if (!sz) break; p += sz; }
+            continue;
+        }
+        if (buf[p] === 0x2C) {
+            p += 9;
+            const ip = buf[p++];
+            if (ip & 0x80) p += 3 * (2 ** ((ip & 7) + 1));
+            const minCode = buf[p++];
+            const comp = [];
+            while (true) { const sz = buf[p++]; if (!sz) break; for (let i = 0; i < sz; i++) comp.push(buf[p++]); }
+            frames.push(gifLzwDecode(comp, minCode));
+            continue;
+        }
+        throw new Error('unexpected byte at ' + p);
+    }
+    return { palette, frames };
+}
+
+test('encodeGif: header, trailer, palette, LZW round-trip', () => {
+    const mk = (fn) => {
+        const data = new Uint8ClampedArray(32 * 16 * 4);
+        for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+            const i = (y * 32 + x) * 4;
+            const [r, g, b] = fn(x, y);
+            data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+        }
+        return { data };
+    };
+    let seed = 99;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16 & 255;
+    const gif = encodeGif([
+        mk(() => [255, 0, 0]),
+        mk((x, y) => [x * 8, y * 16, (x + y) * 4]),
+        mk(() => [rnd(), rnd(), rnd()]),
+    ], 32, 16, 10);
+    assert.equal(new TextDecoder().decode(gif.slice(0, 6)), 'GIF89a');
+    assert.equal(gif[gif.length - 1], 0x3B);
+    const { palette, frames } = gifFrameIndices(gif);
+    assert.ok(palette.length >= 2 && palette.length <= 256);
+    assert.equal(frames.length, 3);
+    assert.ok(frames.every((f) => f.length === 512));
+    const redIdx = frames[0][0];
+    assert.ok(frames[0].every((v) => v === redIdx));
+    assert.deepEqual(palette[redIdx], [255, 0, 0]);
 });

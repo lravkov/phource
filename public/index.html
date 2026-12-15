@@ -231,6 +231,12 @@
             color: rgba(255, 255, 255, 0.75);
             margin-left: 8px;
         }
+        #gif-status {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.75);
+            margin-left: 8px;
+            font-family: 'Courier New', monospace;
+        }
         #log-file-input { display: none; }
         @media (max-width: 500px) {
             #loc-chart { width: 168px; height: 80px; }
@@ -280,6 +286,8 @@
         <button id="stats-toggle-btn" class="scrubber-btn" title="Toggle stats panel">Stats</button>
         <button id="snapshot-btn" class="scrubber-btn" title="Download a PNG snapshot of the current frame">Snapshot</button>
         <button id="record-btn" class="scrubber-btn" title="Record the canvas to a WebM video (click again to stop and download)">Record</button>
+        <button id="gif-btn" class="scrubber-btn" title="Export the whole history as an animated GIF (plays from the start, camera locked; your place is restored afterwards)">GIF</button>
+        <span id="gif-status"></span>
     </div>
 
     <!-- Error handler — must be before module scripts -->
@@ -300,6 +308,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=147"></script>
+    <script type="module" src="phource.js?v=148"></script>
 </body>
 </html>
