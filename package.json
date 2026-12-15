@@ -2,6 +2,43 @@
   "name": "phource",
   "version": "0.1.0",
   "description": "3D evolution visualization combining gource's time-based animation with city-blocks' loc-proportional file volumes",
+  "author": "lravkov",
+  "license": "MIT",
+  "homepage": "https://github.com/lravkov/phource#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lravkov/phource.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lravkov/phource/issues"
+  },
+  "keywords": [
+    "git",
+    "visualization",
+    "gource",
+    "three.js",
+    "codebase",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/phource.js",
+    "bin/generate-log.js",
+    "index.js",
+    "public/index.html",
+    "public/phource.js",
+    "public/js/logparse.js",
+    "public/js/locseries.js",
+    "public/js/statsmodel.js",
+    "public/js/locchartdraw.js",
+    "public/js/three/three.module.js",
+    "public/js/three/addons/controls/OrbitControls.js",
+    "public/test-gource-log.phource",
+    "LICENSE",
+    "README.md"
+  ],
   "bin": {
     "phource": "bin/phource.js"
   },
@@ -11,7 +48,6 @@
     "test": "node tests/run.mjs"
   },
   "dependencies": {
-    "express": "5.1.0",
-    "three": "^0.164.1"
+    "express": "5.1.0"
   }
 }

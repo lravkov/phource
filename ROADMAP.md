@@ -126,6 +126,12 @@ then scale proof. Items are step-sized for review-between-steps pacing.
 - [ ] Publish to npm as `phource` (name verified free 2026-12-15) and
       verify `npx phource <repo>` end-to-end from a clean directory with
       no clone. README quickstart leads with npx.
+      (Prep done 2026-12-15: LICENSE added, lean `files` allowlist
+      (334KB tarball, 15 files - no examples/GIF), unused `three` Node dep
+      dropped, npm page metadata added. Verified locally: `npm pack` +
+      `npx --package <tarball> phource <fixture>` from a clean cwd serves
+      generated log + all assets. Publish itself awaits the maintainer's
+      npm credentials - the one step that can't be delegated.)
 - [ ] Hosted demo on GitHub Pages: static public/, sample log preloaded
       via ?log= (bundled gource log or a CI-generated log of a public
       repo), linked from README + repo sidebar. Zero-install first

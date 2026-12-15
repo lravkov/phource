@@ -22,3 +22,6 @@ nul
 # Python
 __pycache__/
 *.pyc
+
+# npm pack artifacts
+*.tgz
