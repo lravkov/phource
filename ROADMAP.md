@@ -111,10 +111,18 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       tests; npm test = 5 python + 11 node, all green. Python script kept
       in repo for now; removal + CI setup-python drop comes with the next
       sub-step.)
-- [ ] Fix CLI output paths: generated logs go to a temp dir (or cwd), not
+- [x] Fix CLI output paths: generated logs go to a temp dir (or cwd), not
       the install directory's public/. Server must serve the chosen log
       path (env var / query / explicit route) so a globally installed or
       npx-run phource works from a read-only install location.
+      (2026-12-15: server mode writes logs to a per-session temp dir and
+      passes PHOURCE_LOG_PATH/PHOURCE_BRANCH_LOG_PATH to index.js, which
+      serves them ahead of static files; env only set for logs that were
+      actually generated, so plain `node index.js` still falls back to
+      public/phource.log. --generate-only now writes ./phource.log in cwd
+      (or -o <path>). Python generator + tests removed, CI setup-python
+      dropped, README updated. Verified e2e: CLI --pr serves both temp
+      logs, public/ untouched.)
 - [ ] Publish to npm as `phource` (name verified free 2026-12-15) and
       verify `npx phource <repo>` end-to-end from a clean directory with
       no clone. README quickstart leads with npx.

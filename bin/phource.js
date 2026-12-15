@@ -11,6 +11,7 @@
 const { spawn, execSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const http = require('http');
 
 const PROJECT_DIR = path.resolve(__dirname, '..');
@@ -21,6 +22,7 @@ let repoPath = process.cwd();
 let port = 3000;
 let shouldOpenBrowser = true;
 let generateOnly = false;
+let outputPath = null;  // -o/--output: where --generate-only writes the log
 let prBase = null;    // --pr <base>: also generate a PR-diff branch log
 let prBranch = null;  // --branch <name>: the PR branch (default: HEAD)
 
@@ -31,6 +33,8 @@ for (let i = 0; i < args.length; i++) {
         shouldOpenBrowser = false;
     } else if (args[i] === '--generate-only') {
         generateOnly = true;
+    } else if (args[i] === '-o' || args[i] === '--output') {
+        outputPath = args[++i];
     } else if (args[i] === '--pr') {
         prBase = args[++i];
     } else if (args[i] === '--branch') {
@@ -122,23 +126,36 @@ async function main() {
     log(`Project directory: ${PROJECT_DIR}`);
 
     // 1. Check for git repo
+    // Generated logs go to a per-session temp dir (server mode) so phource
+    // works from a read-only/global install; --generate-only writes to
+    // --output or ./phource.log in the cwd instead.
+    const sessionLogDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phource-logs-'));
     let generatedOk = false;
+    let generatedMainPath = null;
+    let generatedBranchPath = null;
     if (isGitRepo(repoPath)) {
-        const logPath = path.join(PROJECT_DIR, 'public', 'phource.log');
+        const logPath = generateOnly
+            ? (outputPath ? path.resolve(outputPath) : path.join(process.cwd(), 'phource.log'))
+            : path.join(sessionLogDir, 'phource.log');
         if (prBase) {
             // PR mode: full base history + the PR's own commits only
             // (base..branch), shown side-by-side in the viewer.
-            generatedOk = generateLog(repoPath, logPath, ['--branch', `"${prBase}"`]);
-            const branchLogPath = path.join(PROJECT_DIR, 'public', 'phource-branch.log');
+            generatedMainPath = generateLog(repoPath, logPath, ['--branch', `"${prBase}"`]) ? logPath : null;
+            generatedOk = generatedMainPath !== null;
+            const branchLogPath = generateOnly
+                ? path.join(path.dirname(logPath), 'phource-branch.log')
+                : path.join(sessionLogDir, 'phource-branch.log');
             const prArgs = ['--base', `"${prBase}"`];
             if (prBranch) prArgs.push('--branch', `"${prBranch}"`);
             if (generateLog(repoPath, branchLogPath, prArgs)) {
+                generatedBranchPath = branchLogPath;
                 log(`PR log saved to ${branchLogPath}`);
             } else {
                 generatedOk = false;
             }
         } else {
-            generatedOk = generateLog(repoPath, logPath);
+            generatedMainPath = generateLog(repoPath, logPath) ? logPath : null;
+            generatedOk = generatedMainPath !== null;
         }
     } else {
         log(`"${repoPath}" is not a git repository. Using existing test log.`);
@@ -155,10 +172,13 @@ async function main() {
 
     // 2. Start server
     log(`Starting server on port ${port}...`);
+    const serverEnv = { ...process.env, PORT: String(port) };
+    if (generatedMainPath) serverEnv.PHOURCE_LOG_PATH = generatedMainPath;
+    if (generatedBranchPath) serverEnv.PHOURCE_BRANCH_LOG_PATH = generatedBranchPath;
     const server = spawn('node', [path.join(PROJECT_DIR, 'index.js')], {
         cwd: PROJECT_DIR,
         stdio: 'pipe',
-        env: { ...process.env, PORT: String(port) },
+        env: serverEnv,
     });
 
     server.stdout.on('data', (data) => {

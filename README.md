@@ -48,12 +48,12 @@ node index.js
 
 ### Loading your git history
 
-The CLI generates a log from any git repository (it finds a working Python 3 automatically):
+The CLI generates a log from any git repository (Node + git only, no other dependencies):
 
 ```bash
 node bin/phource.js /path/to/your/repo          # log the repo's current branch
 node bin/phource.js /path/to/your/repo --port 8080
-npm run gen-log                                  # generate public/phource.log only (current directory's repo)
+npm run gen-log                                  # generate ./phource.log only (current directory's repo)
 ```
 
 Or generate a log file yourself and load it in the browser three ways — drag & drop it anywhere on the page, click "Load log...", or point the viewer at a URL: `http://localhost:3000/?log=<url-to-log>` (add `&branchLog=<url>` for a second comparison log). The drag & drop / picker paths work on plain static hosting with no server at all.
@@ -64,7 +64,7 @@ Generate logs for each branch and place them in `public/`:
 
 ```bash
 node bin/phource.js /path/to/repo --generate-only
-python scripts/generate-log.py /path/to/repo --branch feature-branch --output public/phource-branch.log
+node bin/generate-log.js /path/to/repo --branch feature-branch --output public/phource-branch.log
 ```
 
 For a PR review, generate the base history plus only the PR's own commits (`base..branch`, with pre-existing files seeded to their true LOC):
@@ -120,7 +120,7 @@ The camera centers on the combined scene bounds, and the predictive zoom account
 - `public/js/locseries.js` — total-LOC-over-history replay + formatting (pure)
 - `public/js/statsmodel.js` — lifetime per-file/per-author statistics (pure)
 - `public/js/locchartdraw.js` — LOC chart rendering onto a 2D canvas
-- `scripts/generate-log.py` — git history → phource log (rename-aware, binary-skipping, `--branch` and PR-diff `--base` modes)
+- `bin/generate-log.js` — git history → phource log (rename-aware, binary-skipping, `--branch` and PR-diff `--base` modes; no Python required)
 - `bin/phource.js` — CLI: generate log, start server, open browser (`--pr <base> --branch <name>` for PR reviews)
 
 Tests: `npm test` runs the generator tests (fixture git repo) and the pure-module tests. Development history and the current roadmap live in `IMPLEMENTATION_LOG.md` and `ROADMAP.md`.
