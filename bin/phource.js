@@ -20,12 +20,15 @@ const args = process.argv.slice(2);
 let repoPath = process.cwd();
 let port = 3000;
 let shouldOpenBrowser = true;
+let generateOnly = false;
 
 for (let i = 0; i < args.length; i++) {
     if (args[i] === '--port' || args[i] === '-p') {
         port = parseInt(args[++i], 10);
     } else if (args[i] === '--no-browser' || args[i] === '-b') {
         shouldOpenBrowser = false;
+    } else if (args[i] === '--generate-only') {
+        generateOnly = true;
     } else if (!args[i].startsWith('-')) {
         repoPath = path.resolve(args[i]);
     }
@@ -62,8 +65,10 @@ function generateLog(python, repoDir, outputPath) {
             cwd: PROJECT_DIR,
         });
         log(`Log saved to ${outputPath}`);
+        return true;
     } catch (e) {
         log(`WARNING: Log generation failed. Using existing test log.`);
+        return false;
     }
 }
 
@@ -125,16 +130,26 @@ async function main() {
     log(`Project directory: ${PROJECT_DIR}`);
 
     // 1. Check for git repo
+    let generatedOk = false;
     if (isGitRepo(repoPath)) {
         const python = findPython();
         if (python) {
             const logPath = path.join(PROJECT_DIR, 'public', 'phource.log');
-            generateLog(python, repoPath, logPath);
+            generatedOk = generateLog(python, repoPath, logPath);
         } else {
             log('Python not found. Skipping log generation. Using existing log.');
         }
     } else {
         log(`"${repoPath}" is not a git repository. Using existing test log.`);
+    }
+
+    if (generateOnly) {
+        if (generatedOk) {
+            log('Log generation complete.');
+            process.exit(0);
+        }
+        log('ERROR: Log generation did not complete.');
+        process.exit(1);
     }
 
     // 2. Start server

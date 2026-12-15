@@ -107,6 +107,33 @@
             width: 264px;
             height: 104px;
         }
+        #demo-banner {
+            position: absolute;
+            top: 34px;
+            left: 10px;
+            z-index: 10;
+            display: none;
+            background: rgba(120, 20, 20, 0.9);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            padding: 6px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-width: 420px;
+        }
+        #load-log-btn {
+            background: rgba(0, 0, 0, 0.85);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            padding: 2px 8px;
+            margin-left: 12px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            cursor: pointer;
+            vertical-align: middle;
+        }
+        #load-log-btn:hover { background: rgba(40, 40, 40, 0.9); }
+        #log-file-input { display: none; }
         @media (max-width: 500px) {
             #loc-chart { width: 168px; height: 80px; }
         }
@@ -115,7 +142,9 @@
 <body>
     <canvas id="canvas"></canvas>
     <div id="tooltip"></div>
-    <div id="ui-overlay"><span id="date-display"></span></div>
+    <div id="ui-overlay"><span id="date-display"></span><button id="load-log-btn" title="Load a phource log file (.log / .phource) - or drag &amp; drop it anywhere">Load log...</button></div>
+    <input type="file" id="log-file-input" accept=".log,.phource,.txt,text/plain">
+    <div id="demo-banner">Demo data: no phource.log found, showing the bundled gource test log. Generate your own with: phource /path/to/repo &nbsp;(or drag &amp; drop a log file here)</div>
     <div id="loc-chart-container" aria-label="Total lines of code over time"><canvas id="loc-chart"></canvas></div>
     <div id="scrubber-container" class="hidden">
         <button id="play-pause-btn" title="Pause">Pause</button>
@@ -140,6 +169,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=140"></script>
+    <script type="module" src="phource.js?v=141"></script>
 </body>
 </html>

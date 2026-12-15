@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "gen-log": "python3 scripts/generate-log.py"
+    "gen-log": "node bin/phource.js . --generate-only"
   },
   "dependencies": {
     "express": "5.1.0",

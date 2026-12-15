@@ -63,7 +63,8 @@ const _beamOffsetMap = new Map();  // fullPath -> offset index (per-file groupin
 let fileInstancedMesh = null;
 let fileInstanceCount = 0;
 const fileInstanceNodes = []; // instanceId -> fileNode
-const FILE_INSTANCES_CAPACITY = 3000;
+const FILE_INSTANCES_CAPACITY_MIN = 3000;
+let fileInstanceCapacity = FILE_INSTANCES_CAPACITY_MIN;  // raised from the loaded log at load time
 
 let logEntries = [];
 let loadedBranches = [];
@@ -869,10 +870,10 @@ function initFileInstancedMesh() {
     const colors = new Float32Array(colorCount * 3).fill(1.0);
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const material = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffffff });
-    fileInstancedMesh = new THREE.InstancedMesh(geometry, material, FILE_INSTANCES_CAPACITY);
+    fileInstancedMesh = new THREE.InstancedMesh(geometry, material, fileInstanceCapacity);
     fileInstancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // Pre-initialize instanceColor so shader compiles with USE_INSTANCING_COLOR
-    fileInstancedMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(FILE_INSTANCES_CAPACITY * 3), 3);
+    fileInstancedMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(fileInstanceCapacity * 3), 3);
     fileInstancedMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     material.needsUpdate = true;
     scene.add(fileInstancedMesh);
@@ -884,6 +885,13 @@ function initFileInstancedMesh() {
 
 function addFileInstance(fileNode) {
     if (!fileInstancedMesh) return;
+    if (fileInstanceCount >= fileInstanceCapacity) {
+        if (!fileNode._capacityWarned) {
+            console.warn(`phource: file instance capacity (${fileInstanceCapacity}) exceeded at ${fileNode.fullPath} — file not rendered`);
+            fileNode._capacityWarned = true;
+        }
+        return;
+    }
     const id = fileInstanceCount++;
     fileNode.instanceId = id;
     fileInstanceNodes[id] = fileNode;
@@ -1594,14 +1602,12 @@ function parseLogEntry(line) {
     };
 }
 
-async function loadLog(url, branchName = 'main') {
-    loadingElement.textContent = 'Loading log...';
-    loadingElement.style.display = 'block';
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Failed to load log: ${response.status}`);
-    const text = await response.text();
-    const rawEntries = text.trim().split('\n')
+function parseLogText(text) {
+    return text.trim().split('\n')
         .map(parseLogEntry).filter(e => e !== null);
+}
+
+function registerEntries(rawEntries, branchName) {
     rawEntries.forEach(e => {
         // Use branch field from the entry itself; fall back to branchName param
         if (!e.branch) e.branch = branchName;
@@ -1616,8 +1622,49 @@ async function loadLog(url, branchName = 'main') {
     if (rawEntries.length > 0 && primaryBranch === null) {
         primaryBranch = rawEntries[0].branch;
     }
-    console.log(`phource: loaded ${logEntries.length} log entries (from ${url}, branch=${branchName})`);
+    console.log(`phource: loaded ${logEntries.length} log entries (branch=${branchName})`);
     return rawEntries;
+}
+
+async function loadLog(url, branchName = 'main') {
+    loadingElement.textContent = 'Loading log...';
+    loadingElement.style.display = 'block';
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Failed to load log: ${response.status}`);
+    const text = await response.text();
+    return registerEntries(parseLogText(text), branchName);
+}
+
+// Size the file InstancedMesh from the loaded log: every distinct
+// branch-prefixed path ever seen may need an instance slot (instances are
+// never recycled), so capacity = distinct paths + slack, floor 3000.
+function computeInstanceCapacity() {
+    const distinct = new Set();
+    for (const e of logEntries) {
+        const branch = e.branch || primaryBranch || 'main';
+        distinct.add(branch !== (primaryBranch || 'main') ? branch + '/' + e.filepath : e.filepath);
+    }
+    return Math.max(FILE_INSTANCES_CAPACITY_MIN, distinct.size + 64);
+}
+
+function computeMaxDirDepthRemaining() {
+    _maxDirDepthRemaining = new Array(logEntries.length + 1).fill(0);
+    for (let i = logEntries.length - 1; i >= 0; i--) {
+        const parts = logEntries[i].filepath.split('/');
+        const dirDepth = parts.length - 1;
+        _maxDirDepthRemaining[i] = Math.max(_maxDirDepthRemaining[i + 1], dirDepth);
+    }
+}
+
+// Immediately remove files marked pendingRemoval/fadingOut (scrub + init paths)
+function removeDeletedFilesFromTree(node) {
+    if (!node || !node.isDirectory) return;
+    const toRemove = [];
+    node.childFiles.forEach(f => {
+        if (f.pendingRemoval || f.fadingOut) toRemove.push(f.fullPath);
+    });
+    toRemove.forEach(fp => removeFileFromTree(fp));
+    node.childDirectories.forEach(removeDeletedFilesFromTree);
 }
 
 // === Total LOC history chart ===
@@ -2367,17 +2414,7 @@ function resetToTime(targetTimestamp) {
     // No need for fade-out animation — scrubbing is a discrete state reset.
     // This ensures empty directories are pruned so the constellation
     // reflects the actual repo structure at the scrubbed point in time.
-    (function removeDeletedFiles(node) {
-        if (!node || !node.isDirectory) return;
-        const toRemove = [];
-        node.childFiles.forEach(f => {
-            if (f.pendingRemoval || f.fadingOut) {
-                toRemove.push(f.fullPath);
-            }
-        });
-        toRemove.forEach(fp => removeFileFromTree(fp));
-        node.childDirectories.forEach(removeDeletedFiles);
-    })(root);
+    removeDeletedFilesFromTree(root);
 
     rebuildLayout();
     _initialFadeComplete = true;  // Instant appear on scrub (no fog-lift)
@@ -2406,21 +2443,138 @@ function updatePlayPauseButton() {
     }
 }
 
+// === Loading a log file dropped/picked by the user ===
+// Replaces the current simulation with the dropped/picked log's history.
+// Mirrors the post-load sequence in init(): reset state, precompute series,
+// process the initial timestamp batch silently, fade in.
+
+function loadEntriesFromText(text, branchName = 'main') {
+    const rawEntries = parseLogText(text);
+    if (rawEntries.length === 0) {
+        if (loadingElement) {
+            loadingElement.textContent = 'No valid log entries in that file.';
+            loadingElement.style.color = 'red';
+            loadingElement.style.display = 'block';
+        }
+        return false;
+    }
+
+    // Full state reset (same order as resetToTime)
+    cleanupScene();
+    initTree();
+    fileMap.clear();
+    users.clear();
+    beamActions.length = 0;
+    _beamOffsetMap.clear();
+    logEntries.length = 0;
+    loadedBranches.length = 0;
+    primaryBranch = null;
+    registerEntries(rawEntries, branchName);
+    logEntries.sort((a, b) => a.timestamp - b.timestamp);
+
+    fileInstanceCapacity = computeInstanceCapacity();
+    simTime = logEntries[0].timestamp;
+    minTimestamp = logEntries[0].timestamp;
+    maxTimestamp = logEntries[logEntries.length - 1].timestamp;
+    computeMaxDirDepthRemaining();
+    buildLocSeries();
+
+    commitIndex = 0;
+    isScrubbing = true;
+    _initialFadeComplete = false;
+    _initialFadeStart = performance.now() + INITIAL_FADE_DELAY * 1000;
+    _initialFadeMaxRadius = 1;
+    while (commitIndex < logEntries.length &&
+           logEntries[commitIndex].timestamp <= simTime) {
+        processCommit(logEntries[commitIndex]);
+        commitIndex++;
+    }
+    removeDeletedFilesFromTree(root);
+
+    rebuildLayout();
+    (function walk(n) {
+        if (n.targetPos) {
+            const dist = Math.sqrt(n.targetPos.x * n.targetPos.x + n.targetPos.z * n.targetPos.z);
+            if (dist > _initialFadeMaxRadius) _initialFadeMaxRadius = dist;
+        }
+        if (n.isDirectory) n.childDirectories.forEach(walk);
+    })(root);
+    _initialFadeMaxRadius = Math.max(_initialFadeMaxRadius, 1);
+
+    createInitialMeshes();
+    positionCamera();
+    _locChartLastDrawnIndex = -1;
+    drawLocChart();
+    isScrubbing = false;
+    simStarted = true;
+    simPaused = false;
+    updatePlayPauseButton();
+
+    const banner = document.getElementById('demo-banner');
+    if (banner) banner.style.display = 'none';
+    if (loadingElement) loadingElement.style.display = 'none';
+    if (dateElement) dateElement.style.display = 'block';
+    if (scrubberElement) scrubberElement.parentElement.classList.remove('hidden');
+    return true;
+}
+
+async function loadLogFile(file) {
+    try {
+        const text = await file.text();
+        loadEntriesFromText(text, 'main');
+    } catch (e) {
+        console.error('phource: failed to read dropped file', e);
+    }
+}
+
+function setupLogFileLoading() {
+    const btn = document.getElementById('load-log-btn');
+    const input = document.getElementById('log-file-input');
+    if (btn && input) {
+        btn.addEventListener('click', () => input.click());
+        input.addEventListener('change', () => {
+            if (input.files && input.files[0]) loadLogFile(input.files[0]);
+            input.value = '';
+        });
+    }
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) loadLogFile(file);
+    });
+}
+
 async function init() {
     initTree();
     setupScene();
+    setupLogFileLoading();
     try {
-        let logUrl = 'phource.log';
-        try {
-            await loadLog(logUrl, 'main');
-        } catch (e) {
-            logUrl = 'test-gource-log.phource';
-            await loadLog(logUrl, 'main');
+        // Log source priority: ?log=<url> param, then phource.log, then the
+        // bundled gource demo log (flagged with a banner so it can't be
+        // mistaken for the visitor's own history).
+        const params = new URLSearchParams(window.location.search);
+        const logParam = params.get('log');
+        const branchLogParam = params.get('branchLog');
+        let usedDemoFallback = false;
+        if (logParam) {
+            await loadLog(logParam, 'main');
+        } else {
+            try {
+                await loadLog('phource.log', 'main');
+            } catch (e) {
+                usedDemoFallback = true;
+                await loadLog('test-gource-log.phource', 'main');
+            }
+        }
+        if (usedDemoFallback) {
+            const banner = document.getElementById('demo-banner');
+            if (banner) banner.style.display = 'block';
         }
 
         // Load secondary branch log for side-by-side comparison (if it exists)
         try {
-            await loadLog('phource-branch.log', 'branch');
+            await loadLog(branchLogParam || 'phource-branch.log', 'branch');
         } catch (e) {
             // No secondary branch log — single-branch mode is fine
         }
@@ -2428,16 +2582,14 @@ async function init() {
         // Sort all entries by timestamp (merges both branches)
         logEntries.sort((a, b) => a.timestamp - b.timestamp);
 
+        // Size file instance capacity from this log (no fixed 3,000 ceiling)
+        fileInstanceCapacity = computeInstanceCapacity();
+
         simTime = logEntries.length > 0 ? logEntries[0].timestamp : 0;
 
         // Pre-compute max directory depth for remaining commits (for zoom planning)
         // This ensures the camera always zooms out enough to see all future files
-        _maxDirDepthRemaining = new Array(logEntries.length + 1).fill(0);
-        for (let i = logEntries.length - 1; i >= 0; i--) {
-            const parts = logEntries[i].filepath.split('/');
-            const dirDepth = parts.length - 1;
-            _maxDirDepthRemaining[i] = Math.max(_maxDirDepthRemaining[i + 1], dirDepth);
-        }
+        computeMaxDirDepthRemaining();
 
         // Initialize scrubber timestamps
         if (logEntries.length > 0) {
@@ -2466,17 +2618,7 @@ async function init() {
 
         // Remove files deleted in the initial commit batch before building
         // the layout, so the constellation reflects the actual repo structure.
-        (function removeDeletedFiles(node) {
-            if (!node || !node.isDirectory) return;
-            const toRemove = [];
-            node.childFiles.forEach(f => {
-                if (f.pendingRemoval || f.fadingOut) {
-                    toRemove.push(f.fullPath);
-                }
-            });
-            toRemove.forEach(fp => removeFileFromTree(fp));
-            node.childDirectories.forEach(removeDeletedFiles);
-        })(root);
+        removeDeletedFilesFromTree(root);
 
         rebuildLayout();
         (function walk(n) {
@@ -2813,7 +2955,7 @@ window.__phourceDebug = {
     },
     get controlTarget() { return controls ? Array.from(controls.target) : null; },
     get simState() { return { simStarted, simTime, commitIndex, fileMapSize: fileMap.size, usersSize: users.size, beamCount: beamActions.length, maxCommitCount, dtSum, frameCount, isScrubbing, simPaused, minTs: minTimestamp, maxTs: maxTimestamp, loadedBranches, primaryBranch }; },
-    get locChart() { return { canvasPresent: !!document.getElementById('loc-chart'), canvasWidth: locChartCanvas ? locChartCanvas.width : 0, canvasHeight: locChartCanvas ? locChartCanvas.height : 0, points: locSeries.length, maxLoc: locSeriesMax, currentTotal: currentTotalLoc(), commitIndex, simTime, first: locSeries[0] || null, last: locSeries[locSeries.length - 1] || null }; },
+    get locChart() { return { canvasPresent: !!document.getElementById('loc-chart'), canvasWidth: locChartCanvas ? locChartCanvas.width : 0, canvasHeight: locChartCanvas ? locChartCanvas.height : 0, points: locSeries.length, maxLoc: locSeriesMax, currentTotal: currentTotalLoc(), commitIndex, simTime, instanceCapacity: fileInstanceCapacity, first: locSeries[0] || null, last: locSeries[locSeries.length - 1] || null }; },
     get rootDims() { return root ? { w: root.calculatedOuterWidth, d: root.calculatedOuterDepth } : null; },
     get userDebug() {
         if (!users || users.size === 0) return null;

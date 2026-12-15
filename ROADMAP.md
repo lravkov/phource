@@ -6,17 +6,17 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
 
 ## P0 - usable by anyone in two minutes
 
-- [ ] First-run experience: no more silent demo data. If public/phource.log is
+- [x] First-run experience: no more silent demo data. If public/phource.log is
       missing, show a clear "demo data" banner (the bundled gource test log is
       demo content, not the visitor's repo). CLI path (bin/phource.js) already
       generates a log before starting the server.
-- [ ] Fix `npm run gen-log`: it calls python3 (broken Windows Store stub).
+- [x] Fix `npm run gen-log`: it calls python3 (broken Windows Store stub).
       Route it through bin/phource.js --generate-only, which reuses the
       working python detection.
-- [ ] Load logs without the server filesystem: ?log=<url> query param,
+- [x] Load logs without the server filesystem: ?log=<url> query param,
       drag-and-drop a .phource/.log file anywhere on the page, and a
       "Load log..." file picker. Enables static hosting (e.g. GitHub Pages demo).
-- [ ] Generator correctness (scripts/generate-log.py):
+- [x] Generator correctness (scripts/generate-log.py):
       - Renames: enable -M rename detection in numstat parsing; a rename
         moves the loc/count entry to the new path instead of delete+add.
       - Binaries: skip entirely (currently emit phantom D/loc 0 entries).
@@ -26,7 +26,7 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
       - Collapse the dead identical if/else on file_counts.
       - Actions still inferred from loc crossing zero; exact status letters
         would need --name-status too (defer unless renames handling needs it).
-- [ ] Remove the 3,000-file ceiling: FILE_INSTANCES_CAPACITY is fixed and
+- [x] Remove the 3,000-file ceiling: FILE_INSTANCES_CAPACITY is fixed and
       addFileInstance has no overflow guard. Size the InstancedMesh from the
       distinct branch-prefixed path count in the loaded log (computed at load,
       before first mesh creation), and guard addFileInstance anyway.
@@ -74,4 +74,8 @@ Avoid: generic analytics dashboards, more camera features, framework rewrites.
 ## Status
 
 - 2026-12-14: audit done, roadmap saved. P0 in progress.
+- 2026-12-15: P0 complete - demo banner, ?log=/drag-drop/picker loading,
+  generator rename/binary/branch-seed fixes, dynamic instance capacity.
+  Verified: fixture repo (rename/binary/delete/branch), 3,500-file log
+  (capacity 3,564), drop-load replay, banner fallback. Next: P1.
 - LOC history chart landed in 941a96e (upper-right overlay, live-total replay).
