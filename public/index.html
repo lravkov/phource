@@ -237,6 +237,40 @@
             margin-left: 8px;
             font-family: 'Courier New', monospace;
         }
+        #help-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 60;
+        }
+        #help-overlay.hidden { display: none; }
+        #help-panel {
+            background: rgba(10, 10, 10, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.5;
+            padding: 18px 22px;
+            max-width: 560px;
+            max-height: 85vh;
+            overflow-y: auto;
+        }
+        .help-title { font-size: 15px; font-weight: bold; margin-bottom: 10px; }
+        .help-head { font-weight: bold; margin: 12px 0 4px 0; color: rgba(255, 255, 255, 0.85); }
+        .help-section div { margin: 2px 0; }
+        .help-swatch {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin-right: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            vertical-align: middle;
+        }
+        #help-close-btn { margin-top: 14px; }
         #log-file-input { display: none; }
         @media (max-width: 500px) {
             #loc-chart { width: 168px; height: 80px; }
@@ -288,6 +322,40 @@
         <button id="record-btn" class="scrubber-btn" title="Record the canvas to a WebM video (click again to stop and download)">Record</button>
         <button id="gif-btn" class="scrubber-btn" title="Export the whole history as an animated GIF (plays from the start, camera locked; your place is restored afterwards)">GIF</button>
         <span id="gif-status"></span>
+        <button id="help-btn" class="scrubber-btn" title="Help and legend (?)">?</button>
+    </div>
+
+    <div id="help-overlay" class="hidden">
+        <div id="help-panel">
+            <div class="help-title">phource — help &amp; legend</div>
+            <div class="help-section">
+                <div class="help-head">Reading the scene</div>
+                <div><span class="help-swatch" style="background:#ffffff"></span>File blocks are always white; footprint/height grow with the file's LOC × churn.</div>
+                <div><span class="help-swatch" style="background:#4488ff"></span>Blue beam — file added</div>
+                <div><span class="help-swatch" style="background:#aa44ff"></span>Purple beam — file modified</div>
+                <div><span class="help-swatch" style="background:#ff4444"></span>Red beam — file deleted</div>
+                <div>Rolling tetrahedra are the committers, moving to the files they touch.</div>
+            </div>
+            <div class="help-section">
+                <div class="help-head">Controls</div>
+                <div>Drag to orbit, wheel to zoom (Free camera mode). Click a file for details.</div>
+                <div>Scrubber (bottom) and the LOC chart (top-right) both jump through time; clicking the chart scrubs too.</div>
+                <div><b>Load log…</b> / drag &amp; drop a .log file, <b>Load branch log…</b> for a second history, or paste a <b>GitHub PR URL</b> to compare base vs PR.</div>
+                <div><b>Stats</b> — authors, files, leaderboards, search + focus-one-author.</div>
+                <div><b>Snapshot</b> PNG · <b>Record</b> WebM · <b>GIF</b> exports the whole history as an animated GIF.</div>
+                <div><b>Day batch</b> — group commits by calendar day instead of each commit.</div>
+            </div>
+            <div class="help-section">
+                <div class="help-head">Keyboard</div>
+                <div><b>Space</b> play / pause · <b>← →</b> scrub (Shift = bigger step)</div>
+                <div><b>1</b> Auto camera · <b>2</b> Locked · <b>3</b> Free · <b>?</b> this help · <b>Esc</b> close</div>
+            </div>
+            <div class="help-section">
+                <div class="help-head">Sharing a moment</div>
+                <div>The URL always reflects the current view (?t= time, ?cam=, ?focus=, ?sel=, ?pr=…). Copy it to share the exact frame.</div>
+            </div>
+            <button id="help-close-btn" class="scrubber-btn">Close</button>
+        </div>
     </div>
 
     <!-- Error handler — must be before module scripts -->
@@ -308,6 +376,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=148"></script>
+    <script type="module" src="phource.js?v=149"></script>
 </body>
 </html>

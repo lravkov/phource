@@ -2937,6 +2937,53 @@ function setupPlaybackUI() {
     if (camSel) camSel.addEventListener('change', () => setCameraMode(camSel.value));
 }
 
+// === Help overlay + keyboard shortcuts ===
+function toggleHelp(force) {
+    const overlay = document.getElementById('help-overlay');
+    if (!overlay) return;
+    const show = force !== undefined ? force : overlay.classList.contains('hidden');
+    overlay.classList.toggle('hidden', !show);
+}
+
+function setupKeyboardShortcuts() {
+    const helpBtn = document.getElementById('help-btn');
+    if (helpBtn) helpBtn.addEventListener('click', () => toggleHelp());
+    const closeBtn = document.getElementById('help-close-btn');
+    if (closeBtn) closeBtn.addEventListener('click', () => toggleHelp(false));
+    const overlay = document.getElementById('help-overlay');
+    if (overlay) overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) toggleHelp(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName || '').toLowerCase();
+        // Never hijack typing in inputs/selects/textareas.
+        if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+        if (e.key === 'Escape') { toggleHelp(false); return; }
+        if (e.key === '?' || (e.key === '/' && e.shiftKey)) { toggleHelp(); return; }
+        if (e.key === ' ') {
+            // Let native button activation handle Space on buttons.
+            if (tag === 'button') return;
+            e.preventDefault();
+            const btn = document.getElementById('play-pause-btn');
+            if (btn) btn.click();
+            return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            if (!logEntries.length || maxTimestamp <= minTimestamp) return;
+            e.preventDefault();
+            const step = (e.shiftKey ? 0.1 : 0.01) * (maxTimestamp - minTimestamp);
+            const dir = e.key === 'ArrowRight' ? 1 : -1;
+            const target = Math.min(maxTimestamp, Math.max(minTimestamp, simTime + dir * step));
+            resetToTime(target);
+            return;
+        }
+        if (e.key === '1') setCameraMode('auto');
+        else if (e.key === '2') setCameraMode('locked');
+        else if (e.key === '3') setCameraMode('free');
+    });
+}
+
 // === Loading a log file dropped/picked by the user ===
 // Replaces the current simulation with the dropped/picked log's history.
 // Mirrors the post-load sequence in init(): reset state, precompute series,
@@ -3221,6 +3268,7 @@ async function init() {
     setupPrLoader();
     setupStatsUI();
     setupPlaybackUI();
+    setupKeyboardShortcuts();
     setupLocChartInteraction();
     try {
         // Log source priority: ?log=<url> param, then phource.log, then the

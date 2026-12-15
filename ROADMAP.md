@@ -201,9 +201,16 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       camera locked, captures every 100ms (max 240 frames), restores
       time/camera/speed/pause afterwards, downloads phource.gif.
       Verified in-browser on demo log: 29 frames/253KB, state restored.)
-- [ ] Legend/help overlay ("?" button): beam colours, camera modes,
+- [x] Legend/help overlay ("?" button): beam colours, camera modes,
       focus, day-batching, keyboard shortcuts (add space=play/pause,
       arrow keys=scrub, 1/2/3=camera modes while in there).
+      (2026-12-15 shipped: ? button + overlay (beam legend, controls,
+      keyboard, URL sharing), backdrop/Esc/Close dismissal; shortcuts
+      Space=play/pause (via the real button handler), ←/→ scrub (Shift
+      =10% steps), 1/2/3 camera modes, ? toggle help; suppressed while
+      typing in inputs/selects. Verified in-browser incl. input guard.)
+- 2026-12-15: P3.2 complete (PR paste flow both modes, shareable URL
+  state, GIF export, legend/help + keyboard).
 
 ### P3.3 Scale + layout proof
 
