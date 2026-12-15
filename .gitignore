@@ -18,3 +18,7 @@ logs/
 
 # Temp
 nul
+
+# Python
+__pycache__/
+*.pyc
