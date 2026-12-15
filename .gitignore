@@ -25,3 +25,4 @@ __pycache__/
 
 # npm pack artifacts
 *.tgz
+_site/

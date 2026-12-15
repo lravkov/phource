@@ -2889,6 +2889,19 @@ async function init() {
         const params = new URLSearchParams(window.location.search);
         const logParam = params.get('log');
         const branchLogParam = params.get('branchLog');
+        // Optional demo mode (?demo=1, used by the hosted Pages demo): show a
+        // banner making clear the data is fictional sample generated log.
+        if (params.has('demo') || logParam === 'demo.log') {
+            const banner = document.getElementById('demo-banner');
+            if (banner) {
+                banner.textContent = 'Demo: fictional NovaStore repository (generated sample data - not a real project). Load your own history with Load log... / drag & drop, or run: npx phource <repo>';
+                banner.style.display = 'block';
+            }
+        }
+        const speedParam = parseFloat(params.get('speed'));
+        if (Number.isFinite(speedParam) && speedParam > 0 && window.__phourceDebug) {
+            window.__phourceDebug.setSpeed(speedParam);
+        }
         let usedDemoFallback = false;
         if (logParam) {
             await loadLog(logParam, 'main');

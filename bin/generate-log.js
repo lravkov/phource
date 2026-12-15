@@ -247,7 +247,7 @@ function main() {
     if (args.branch || args.base) {
         seedLoc = (commitHash, filepath) => {
             try {
-                const out = execFileSync('git', ['show', `${commitHash}^:${filepath}`], { cwd: repoPath, maxBuffer: 256 * 1024 * 1024 });
+                const out = execFileSync('git', ['show', `${commitHash}^:${filepath}`], { cwd: repoPath, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
                 let count = 0;
                 for (const byte of out) if (byte === 10) count++;
                 return count;

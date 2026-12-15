@@ -33,6 +33,8 @@ phource fills both gaps in a single 3D visualization:
 
 ## Quickstart
 
+**Live demo (no install): https://lravkov.github.io/phource/?demo=1** — plays a fictional sample repository's history in your browser. Drag & drop your own log file onto that page to view your own history the same way.
+
 ```bash
 npx --yes phource /path/to/your/repo   # generates the log, starts the server, opens the browser
 ```
