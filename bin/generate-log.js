@@ -215,26 +215,29 @@ function parseNumstatLog(output, excludePatterns, seedLoc) {
     return entries;
 }
 
-function main() {
-    const args = parseArgs();
-    const repoPath = path.resolve(args.repo);
+// Core generation, shared by the CLI (main) and the PR backend
+// (server-pr.js). Returns formatted log lines for one repo/branch view.
+// opts: { branch, base, authorTime, exclude, branchLabel }
+// branch/base select the git ref/range exactly as the CLI flags do;
+// branchLabel overrides the branch name written into entries (used when
+// the git ref is synthetic, e.g. a fetched PR head ref).
+function generateLogLines(repoPath, opts = {}) {
+    const branch = opts.branch || null;
+    const base = opts.base || null;
+    const authorTime = !!opts.authorTime;
+    const exclude = [...(opts.exclude || [])];
 
-    if (!fs.existsSync(path.join(repoPath, '.git'))) {
-        console.error(`Error: ${repoPath} is not a git repository`);
-        process.exit(1);
-    }
-
-    if (args.exclude.length === 0) {
+    if (exclude.length === 0) {
         const excludeFile = path.join(repoPath, '.stat_exclude');
         if (fs.existsSync(excludeFile) && fs.statSync(excludeFile).isFile()) {
             for (const line of fs.readFileSync(excludeFile, 'utf-8').split('\n')) {
                 const t = line.trim();
-                if (t && !t.startsWith('#')) args.exclude.push(t);
+                if (t && !t.startsWith('#')) exclude.push(t);
             }
         }
     }
 
-    let branchName = args.branch;
+    let branchName = opts.branchLabel || branch;
     if (!branchName) {
         try {
             branchName = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoPath, encoding: 'utf-8' }).trim() || 'main';
@@ -244,7 +247,7 @@ function main() {
     }
 
     let seedLoc = null;
-    if (args.branch || args.base) {
+    if (branch || base) {
         seedLoc = (commitHash, filepath) => {
             try {
                 const out = execFileSync('git', ['show', `${commitHash}^:${filepath}`], { cwd: repoPath, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -257,24 +260,42 @@ function main() {
         };
     }
 
-    let raw;
+    const raw = runGitLog(repoPath, branch, authorTime, base);
+    const entries = parseNumstatLog(raw, exclude, seedLoc);
+    return entries.map(([ts, user, action, filepath, loc, count]) =>
+        `${ts}|${user}|${action}|${filepath}|${loc}|${count}|${colourHash(filepath)}|${branchName}`);
+}
+
+function main() {
+    const args = parseArgs();
+    const repoPath = path.resolve(args.repo);
+
+    if (!fs.existsSync(path.join(repoPath, '.git'))) {
+        console.error(`Error: ${repoPath} is not a git repository`);
+        process.exit(1);
+    }
+
+    let outLines;
     try {
-        raw = runGitLog(repoPath, args.branch, args.authorTime, args.base);
+        outLines = generateLogLines(repoPath, {
+            branch: args.branch, base: args.base,
+            authorTime: args.authorTime, exclude: args.exclude,
+        });
     } catch (e) {
         console.error(`Error: git log failed: ${e.message}`);
         process.exit(1);
     }
-
-    const entries = parseNumstatLog(raw, args.exclude, seedLoc);
-    const outLines = entries.map(([ts, user, action, filepath, loc, count]) =>
-        `${ts}|${user}|${action}|${filepath}|${loc}|${count}|${colourHash(filepath)}|${branchName}`);
 
     if (args.output) {
         fs.writeFileSync(args.output, outLines.join('\n') + (outLines.length ? '\n' : ''));
     } else {
         for (const l of outLines) process.stdout.write(l + '\n');
     }
-    console.error(`\nGenerated ${entries.length} log entries`);
+    console.error(`\nGenerated ${outLines.length} log entries`);
 }
 
-main();
+if (require.main === module) {
+    main();
+}
+
+module.exports = { generateLogLines, parseNumstatLog, expandNumstatRename, colourHash };

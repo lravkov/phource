@@ -27,6 +27,7 @@
     "bin/phource.js",
     "bin/generate-log.js",
     "index.js",
+    "server-pr.js",
     "public/index.html",
     "public/phource.js",
     "public/js/logparse.js",

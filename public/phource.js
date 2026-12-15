@@ -2848,6 +2848,44 @@ async function loadLogFile(file, asBranch = false) {
     }
 }
 
+// Paste-a-PR-URL: ask the local backend (phource server) to clone +
+// generate base/PR logs, then load them side-by-side. On static hosting
+// (no backend) this fails gracefully until API mode lands.
+async function loadPrFromUrl(url) {
+    const statusEl = document.getElementById('pr-status');
+    const setStatus = (t) => { if (statusEl) statusEl.textContent = t; };
+    setStatus('Asking local backend to fetch PR (clone + generate)...');
+    try {
+        const resp = await fetch('/api/pr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url }),
+        });
+        const info = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(info.error || ('Backend HTTP ' + resp.status));
+        setStatus('Loading logs...');
+        const baseText = await (await fetch(`/api/pr/${info.id}/base.log`)).text();
+        loadEntriesFromText(baseText, 'main', true);
+        const branchText = await (await fetch(`/api/pr/${info.id}/branch.log`)).text();
+        loadEntriesFromText(branchText, 'branch', false);
+        setStatus(`PR loaded: ${info.baseEntries} base + ${info.branchEntries} PR entries (${info.baseBranch} vs ${info.headBranch})`);
+    } catch (e) {
+        setStatus('PR load failed: ' + e.message);
+    }
+}
+
+function setupPrLoader() {
+    const input = document.getElementById('pr-url-input');
+    const btn = document.getElementById('load-pr-btn');
+    if (!input || !btn) return;
+    const submit = () => {
+        const url = input.value.trim();
+        if (url) loadPrFromUrl(url);
+    };
+    btn.addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+}
+
 function setupLogFileLoading() {
     const btn = document.getElementById('load-log-btn');
     const input = document.getElementById('log-file-input');
@@ -2879,6 +2917,7 @@ async function init() {
     initTree();
     setupScene();
     setupLogFileLoading();
+    setupPrLoader();
     setupStatsUI();
     setupPlaybackUI();
     setupLocChartInteraction();

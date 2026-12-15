@@ -190,7 +190,7 @@
             font-size: 12px;
             max-width: 420px;
         }
-        #load-log-btn, #load-branch-btn {
+        #load-log-btn, #load-branch-btn, #load-pr-btn {
             background: rgba(0, 0, 0, 0.85);
             color: #ffffff;
             border: 1px solid rgba(255, 255, 255, 0.25);
@@ -201,7 +201,24 @@
             cursor: pointer;
             vertical-align: middle;
         }
-        #load-log-btn:hover, #load-branch-btn:hover { background: rgba(40, 40, 40, 0.9); }
+        #load-log-btn:hover, #load-branch-btn:hover, #load-pr-btn:hover { background: rgba(40, 40, 40, 0.9); }
+        #pr-url-input {
+            background: rgba(0, 0, 0, 0.85);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 2px 8px;
+            margin-left: 12px;
+            width: 230px;
+            vertical-align: middle;
+            box-sizing: border-box;
+        }
+        #pr-status {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.75);
+            margin-left: 8px;
+        }
         #log-file-input { display: none; }
         @media (max-width: 500px) {
             #loc-chart { width: 168px; height: 80px; }
@@ -211,7 +228,7 @@
 <body>
     <canvas id="canvas"></canvas>
     <div id="tooltip"></div>
-    <div id="ui-overlay"><span id="date-display"></span><button id="load-log-btn" title="Load a phource log file (.log / .phource) - or drag &amp; drop it anywhere">Load log...</button><button id="load-branch-btn" title="Load a second (branch/PR) log to compare side-by-side">Load branch log...</button></div>
+    <div id="ui-overlay"><span id="date-display"></span><button id="load-log-btn" title="Load a phource log file (.log / .phource) - or drag &amp; drop it anywhere">Load log...</button><button id="load-branch-btn" title="Load a second (branch/PR) log to compare side-by-side">Load branch log...</button><input type="text" id="pr-url-input" placeholder="Paste GitHub PR URL..." title="GitHub PR URL (needs the local phource server backend; on the static demo this arrives with API mode)"><button id="load-pr-btn" title="Generate base + PR logs with the local backend and compare side-by-side">Load PR</button><span id="pr-status"></span></div>
     <input type="file" id="log-file-input" accept=".log,.phource,.txt,text/plain">
     <input type="file" id="branch-file-input" accept=".log,.phource,.txt,text/plain">
     <div id="stats-panel">
@@ -271,6 +288,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=144"></script>
+    <script type="module" src="phource.js?v=145"></script>
 </body>
 </html>

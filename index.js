@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const { registerPrRoutes } = require('./server-pr');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -24,6 +25,9 @@ if (generatedBranchLogPath) {
     app.get('/phource-branch.log', (req, res) => res.sendFile(generatedBranchLogPath));
 }
 
+// Local PR backend (POST /api/pr): clones/generates on this machine only.
+registerPrRoutes(app);
+
 // Serve static files from public/
 app.use(express.static(path.join(__dirname, 'public'), {
     setHeaders: (res, filePath) => {
@@ -33,7 +37,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
     },
 }));
 
-app.listen(port, () => {
+app.listen(port, '127.0.0.1', () => {
     console.log(`phource server listening at http://localhost:${port}`);
     if (generatedLogPath) {
         console.log(`Serving generated log at ${generatedLogPath}`);

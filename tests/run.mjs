@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 const r2 = spawnSync(
     process.execPath,
-    ['--test', 'tests/test_modules.mjs', 'tests/test_generator.mjs'],
+    ['--test', 'tests/test_modules.mjs', 'tests/test_generator.mjs', 'tests/test_pr_backend.mjs'],
     { stdio: 'inherit' },
 );
 process.exit(r2.status === 0 ? 0 : 1);

@@ -169,6 +169,12 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       feasible, base shown as a snapshot log; degraded fidelity and rate
       limits accepted/documented in UI. Both paths emit the standard
       paired main+branch logs, so the viewer has one code path.)
+      (2026-12-15 Mode A shipped: server-pr.js (localhost-bound, serialized,
+      temp-clone cleanup, cache by head SHA), generator refactored to a
+      reusable generateLogLines core, paste-URL input + Load PR in viewer.
+      Verified: unit/integration tests (local-path + file:// clone modes),
+      live clone of octocat/Hello-World#11923 through the backend and the
+      browser UI. Mode B (GitHub API browser fallback) is the next step.)
 - [ ] Shareable view state in the URL: log source, time fraction, camera
       mode, focus author, selected file - round-tripped on load and
       updated (debounced) on change. Every screenshot/GIF post can then
