@@ -87,6 +87,90 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
       examples/ pruned 35 -> 6 curated screenshots; PLAN.md and
       IMPLEMENTATION_LOG.md marked historical, ROADMAP.md is current.)
 
+## P3 - distribution, wedge, proof (drafted 2026-12-15 from second audit, for review)
+
+Theme: the viewer is complete; now make it reachable ("anyone with node+git
+in under a minute"), sharpen the one job it does better than anything else
+(PR merge-risk preview), and prove the scale claims. Suggested order:
+distribution first (unblocks all marketing), then wedge + shareability,
+then scale proof. Items are step-sized for review-between-steps pacing.
+
+### P3.1 Distribution unblock
+
+- [ ] Port the generator from Python to Node (`bin/generate-log.js` or a
+      `public/js`-style module reused by CLI + tests): same git commands
+      (--numstat -M, hash seeding, --base PR range), same output format.
+      The Python fixture tests become the port's parity oracle - port them
+      first, watch them fail, then implement. Keep the Python script in
+      repo as reference until parity is proven, then remove it and update
+      CI (drop setup-python).
+- [ ] Fix CLI output paths: generated logs go to a temp dir (or cwd), not
+      the install directory's public/. Server must serve the chosen log
+      path (env var / query / explicit route) so a globally installed or
+      npx-run phource works from a read-only install location.
+- [ ] Publish to npm as `phource` (name verified free 2026-12-15) and
+      verify `npx phource <repo>` end-to-end from a clean directory with
+      no clone. README quickstart leads with npx.
+- [ ] Hosted demo on GitHub Pages: static public/, sample log preloaded
+      via ?log= (bundled gource log or a CI-generated log of a public
+      repo), linked from README + repo sidebar. Zero-install first
+      impression; the GIF becomes interactive.
+
+### P3.2 The wedge: PR preview + shareability
+
+- [ ] Paste-a-PR-URL flow: user pastes a GitHub PR URL, gets base + PR
+      side-by-side. Decide backend first (small hosted service that
+      shallow-clones and runs the Node generator vs GitHub API plumbing -
+      API is rate-limited and per-commit-file-expensive; clone backend is
+      simpler and reuses the generator). Includes abuse/rate basics if
+      hosted (public repos only, size caps, timeouts).
+- [ ] Shareable view state in the URL: log source, time fraction, camera
+      mode, focus author, selected file - round-tripped on load and
+      updated (debounced) on change. Every screenshot/GIF post can then
+      link to the exact moment.
+- [ ] In-app GIF export: productize the frame capture used for the README
+      GIF (captureFrame + Recorder-style loop) with a client-side GIF
+      encoder; offer GIF alongside PNG/WebM in the scrubber bar.
+- [ ] Legend/help overlay ("?" button): beam colours, camera modes,
+      focus, day-batching, keyboard shortcuts (add space=play/pause,
+      arrow keys=scrub, 1/2/3=camera modes while in there).
+
+### P3.3 Scale + layout proof
+
+- [ ] 100k-entry benchmark: synthetic log (generate via fixture script),
+      measure load time, playback fps, scrub latency. Fix what breaks;
+      candidate fix if scrub is slow: periodic full-state snapshots every
+      N commits so resetToTime replays only from the nearest snapshot.
+      Publish the numbers in README (or drop scale claims).
+- [ ] Small-repo layout: repos with few files collapse to a thin band
+      (seen in the first GIF attempt on the phource repo itself). Improve
+      minimum presence (e.g. scale-aware padding/radii for low file
+      counts) so first impressions on small repos don't look broken.
+- [ ] Merge-commit policy: decide and document handling (git log
+      --numstat shows nothing for merges; side-branch commits still
+      count). Implement if a clean option exists (e.g. --diff-merges
+      first-parent), else document in README.
+- [ ] Generated-file noise presets: default exclusions for lockfiles /
+      minified / vendored paths in the generator, with a --no-default-
+      excludes escape hatch; surface active filters in the UI somewhere.
+
+### P3.4 Polish, trust, launch
+
+- [ ] Remove or repurpose the legacy "Heat" value in file tooltips (it no
+      longer maps to any colour; either drop it or show commits/max as a
+      labelled stat).
+- [ ] README media: add short GIFs for PR mode and for stats-panel
+      click-through next to their feature bullets; link the hosted demo.
+- [ ] Launch (non-code): Show HN / dev.to post built around the demo GIF
+      and the merge-risk story; submit to awesome-git /
+      awesome-data-visualization style lists. One launch, then maintain
+      docs from real user questions.
+
+### Explicitly out of scope for P3
+
+Mobile/touch-first UX, VS Code extension, analytics dashboards, more
+layout/camera research, framework rewrites.
+
 ## Positioning
 
 "gource for code review and archaeology," not a prettier gource.
@@ -110,4 +194,6 @@ Avoid: generic analytics dashboards, more camera features, framework rewrites.
 - 2026-12-15: P2 steps 1-4 done - module extraction, test suites + CI,
   camera Auto/Locked/Free toggle, beam pooling. Remaining: docs hygiene.
 - 2026-12-15: P2 complete - docs hygiene done. All P0/P1/P2 items shipped.
+- 2026-12-15: second audit done; P3 roadmap drafted (distribution, wedge,
+  scale proof, launch) - awaiting review before starting.
 - LOC history chart landed in 941a96e (upper-right overlay, live-total replay).
