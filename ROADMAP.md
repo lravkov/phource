@@ -232,10 +232,18 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       NOTE: at this density ~31k file pairs still overlap after settling
       (ring placement capacity ignores actual file sizes) — placement
       spacing by size is a future layout improvement, not a perf blocker.)
-- [ ] Small-repo layout: repos with few files collapse to a thin band
+- [x] Small-repo layout: repos with few files collapse to a thin band
       (seen in the first GIF attempt on the phource repo itself). Improve
       minimum presence (e.g. scale-aware padding/radii for low file
       counts) so first impressions on small repos don't look broken.
+      (2026-12-15 shipped: root cause was a vendored mega-file placed at
+      ringRadius + buildingWidth/2 — three.module.js (bw~35k units) was
+      exiled ~17.5k units out, stretching bounds 4x and shrinking the
+      auto-fit tree. Fixes: cap placement radial contribution at 300;
+      sqrt-scaled ring spacing below 600 files; visual file-size boost
+      <=2.2x for <600 files (spacing forceSize unchanged). All no-ops at
+      >=600 files (tnom look unchanged). phource repo bounds 11410 ->
+      2904 wide; span ~33% -> ~44% of frame.)
 - [ ] Merge-commit policy: decide and document handling (git log
       --numstat shows nothing for merges; side-branch commits still
       count). Implement if a clean option exists (e.g. --diff-merges

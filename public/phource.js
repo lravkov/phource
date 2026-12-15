@@ -152,6 +152,7 @@ let locHover = null;  // series point under the mouse on the LOC chart
 // === Playback / stats / selection state (P1) ===
 let playbackSpeed = 1;
 let batchByDay = false;
+let fileSizeBoost = 1;              // >1 only for tiny repos (set in calculateOrbitalLayout)
 let focusAuthor = null;             // username to isolate, or null = all
 let selectedNode = null;            // file/dir node shown in the stats panel
 let selectionHalo = null;
@@ -439,9 +440,11 @@ function calculateNodeDimensions(node) {
         children.forEach(child => calculateNodeDimensions(child));
     } else {
         const dims = calculateFileDimensions(Math.max(node.loc, 1), Math.max(node.count, 1));
-        node.buildingHeight = Math.max(dims.height, MIN_VISIBLE_BUILDING_DIMENSION);
-        node.buildingWidth = Math.max(dims.width, MIN_LAYOUT_DIMENSION);
-        node.buildingDepth = Math.max(dims.depth, MIN_LAYOUT_DIMENSION);
+        // fileSizeBoost > 1 only for very small repos (see calculateOrbitalLayout):
+        // bigger blocks keep tiny repos visually present instead of specks.
+        node.buildingHeight = Math.max(dims.height * fileSizeBoost, MIN_VISIBLE_BUILDING_DIMENSION);
+        node.buildingWidth = Math.max(dims.width * fileSizeBoost, MIN_LAYOUT_DIMENSION);
+        node.buildingDepth = Math.max(dims.depth * fileSizeBoost, MIN_LAYOUT_DIMENSION);
         // forceSize: used for layout spacing and visual scale. Derive from
         // the file dimensions (already GLOBAL_SCALE'd) with a sane floor so
         // small files are still visible and don't jitter during settling.
@@ -458,6 +461,12 @@ function collectLayoutNodes(node, out) {
 
 function calculateOrbitalLayout(rootNode) {
     if (!rootNode) return;
+    // Small-repo presence: boost file sizes (<=2.2x, sqrt-scaled) and shrink
+    // ring spacing below 600 files; both are exact no-ops at/above 600
+    // files so large-repo layouts (e.g. tnom) are unchanged.
+    const totalFiles = fileMap ? fileMap.size : 0;
+    fileSizeBoost = (totalFiles > 0 && totalFiles < 600)
+        ? Math.min(2.2, Math.sqrt(600 / totalFiles)) : 1;
     calculateNodeDimensions(rootNode);
     // Root at exact origin
     rootNode.targetPos = new THREE.Vector3(0, 0, 0);
@@ -472,7 +481,9 @@ function calculateOrbitalLayout(rootNode) {
     rootNode.startAngle = 0;
     rootNode.endAngle = Math.PI * 2;
 
-    const ringSpacing = ORBIT_DIR_RADIUS;  // 1600 units per depth level
+    // Scale-aware ring spacing (see fileSizeBoost above).
+    const ringSpacing = Math.max(350, Math.min(ORBIT_DIR_RADIUS,
+        ORBIT_DIR_RADIUS * Math.sqrt(Math.max(totalFiles, 1) / 600)));
 
     (function placeTreeSector(node, depth, startAngle, endAngle) {
         const sectorAngle = endAngle - startAngle;
@@ -534,7 +545,11 @@ function calculateOrbitalLayout(rootNode) {
             for (let j = 0; j < sorted.length; j++) {
                 const file = sorted[j];
                 file.parentDir = node;
-                const fileSize = Math.max(file.buildingWidth, file.buildingDepth);
+                // Cap the radial offset contribution: a vendored mega-file
+                // (buildingWidth in the tens of thousands) would otherwise
+                // be exiled far outside the scene, stretching bounds and
+                // shrinking everything else in the auto-fit camera.
+                const fileSize = Math.min(Math.max(file.buildingWidth, file.buildingDepth), 300);
                 const ringRadius = baseRadius + ring * (MIN_FILE_GAP * 2);
                 const capacity = Math.max(1, Math.floor((2 * Math.PI * ringRadius) / (MIN_FILE_GAP * 2)));
                 if (placed >= capacity) {
