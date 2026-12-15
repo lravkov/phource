@@ -202,6 +202,18 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       awesome-data-visualization style lists. One launch, then maintain
       docs from real user questions.
 
+### Deferred until after P3 (noted 2026-12-15 at maintainer's request)
+
+- [ ] User tetrahedra must not overlap: when multiple committers are
+      active, their rolling tetrahedron avatars currently have no
+      separation constraint and can interpenetrate. Add user-user
+      repulsion/separation in the avatar movement physics.
+      *** REMINDER TRIGGER: when starting this fix, ASK the maintainer
+      about their surface texture-mapping idea for the triangles -
+      reference it as "codex glow" so they recall the specific idea
+      they mentioned on 2026-12-15. Do not start the texture work
+      until they've described it. ***
+
 ### Explicitly out of scope for P3
 
 Mobile/touch-first UX, VS Code extension, analytics dashboards, more
