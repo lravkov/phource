@@ -3301,6 +3301,7 @@ window.__phourceDebug = {
     setCameraMode: function(m) { return setCameraMode(m); },
     get cameraMode() { return cameraMode; },
     get beamPool() { return { active: beamActions.length, pooled: beamPool.length, created: beamPoolCreated, skipped: beamPoolSkipped, maxActive: MAX_ACTIVE_BEAMS }; },
+    captureFrame: function() { if (!renderer || !scene || !camera) return null; renderer.render(scene, camera); return renderer.domElement.toDataURL('image/jpeg', 0.75); },
     get rootDims() { return root ? { w: root.calculatedOuterWidth, d: root.calculatedOuterDepth } : null; },
     get userDebug() {
         if (!users || users.size === 0) return null;

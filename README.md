@@ -2,6 +2,10 @@
 
 3D git commit history visualization combining gource's time-based animation with city-blocks' loc-proportional file volumes. Shows **which files are being churned** and **how branches diverge** — things gource cannot display.
 
+![phource demo animation](examples/phource-demo.gif)
+
+*Live playback of a real repository's history (8x speed): files materialize as they are committed, colored beams (blue = add, purple = modify, red = delete) trace each author's actions, and the directory tree grows and shifts as the codebase evolves.*
+
 ## What problem does this solve?
 
 A static bar chart tells you *how much* was committed. A gource animation tells you *when* files were touched. But neither tells you **which files are most actively churned** or **how two branches diverge**.
