@@ -61,6 +61,17 @@ let root = null;
 let fileMap = new Map();
 const users = new Map();
 const beamActions = [];
+// Beam visual pool: beam Line + glow sphere meshes are reused across actions
+// instead of allocated/disposed per action (and per frame). See
+// acquireBeamVisual/releaseBeamVisual near createBeamAction.
+const beamPool = [];
+let beamPoolCreated = 0;
+let beamPoolSkipped = 0;
+const MAX_ACTIVE_BEAMS = 512;   // bound concurrent beam draw calls on huge batches
+const BEAM_POINTS_CAP = 64;     // max vertices in a pooled beam line buffer
+let _beamGlowGeo = null;        // shared glow sphere geometry (created lazily)
+const _beamScratchPts = [];     // reused Vector3s for per-frame beam path points
+for (let _bi = 0; _bi < BEAM_POINTS_CAP; _bi++) _beamScratchPts.push(new THREE.Vector3());
 const _beamOffsetMap = new Map();  // fullPath -> offset index (per-file grouping)
 
 // File sphere tracking (InstancedMesh for performance: 1 draw call for all files)
@@ -1419,28 +1430,60 @@ function updateUserAvatars(dt) {
 
 // === Beam actions ===
 
-function createBeamAction(userNode, fileNode, actionType) {
-    const colour = ACTION_COLOURS[actionType] || new THREE.Color(0xffffff);
-    const material = new THREE.LineBasicMaterial({
-        color: colour, transparent: true, opacity: 0, linewidth: BEAM_LINE_WIDTH,
-        blending: THREE.AdditiveBlending,  // Glow/emission effect on black background
-    });
-    material.depthWrite = false;
-    const geometry = new THREE.BufferGeometry();
-    const beam = new THREE.Line(geometry, material);
-    beam.renderOrder = 0;  // Behind committor (renderOrder=1)
-    scene.add(beam);
+function acquireBeamVisual(colour) {
+    let entry = beamPool.pop();
+    if (!entry) {
+        if (!_beamGlowGeo) _beamGlowGeo = new THREE.SphereGeometry(3, 8, 6);
+        const positions = new Float32Array(BEAM_POINTS_CAP * 3);
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+        geometry.setDrawRange(0, 0);
+        const material = new THREE.LineBasicMaterial({
+            color: colour, transparent: true, opacity: 0, linewidth: BEAM_LINE_WIDTH,
+            blending: THREE.AdditiveBlending,  // Glow/emission effect on black background
+        });
+        material.depthWrite = false;
+        const beam = new THREE.Line(geometry, material);
+        beam.renderOrder = 0;  // Behind committor (renderOrder=1)
+        beam.frustumCulled = false;  // positions rewritten per frame; no stale bounds culling
+        scene.add(beam);
 
-    // Glow sphere at file endpoint — emissive, additive for "impact" effect
-    const glowSphere = new THREE.Mesh(
-        new THREE.SphereGeometry(3, 8, 6),
-        new THREE.MeshBasicMaterial({
+        // Glow sphere at file endpoint: emissive, additive for "impact" effect.
+        // Geometry is shared across the pool; only the material is per-beam.
+        const glowMaterial = new THREE.MeshBasicMaterial({
             color: colour, transparent: true, opacity: 0,
             blending: THREE.AdditiveBlending, depthWrite: false,
-        })
-    );
-    glowSphere.renderOrder = 2;
-    scene.add(glowSphere);
+        });
+        const glowSphere = new THREE.Mesh(_beamGlowGeo, glowMaterial);
+        glowSphere.renderOrder = 2;
+        glowSphere.frustumCulled = false;
+        scene.add(glowSphere);
+        entry = { beam, glowSphere };
+        beamPoolCreated++;
+    }
+    entry.beam.material.color.copy(colour);
+    entry.glowSphere.material.color.copy(colour);
+    entry.beam.material.opacity = 0;
+    entry.glowSphere.material.opacity = 0;
+    entry.beam.visible = true;
+    entry.glowSphere.visible = true;
+    return entry;
+}
+
+function releaseBeamVisual(ba) {
+    if (!ba || !ba.beam || !ba.glowSphere) return;
+    ba.beam.visible = false;
+    ba.glowSphere.visible = false;
+    beamPool.push({ beam: ba.beam, glowSphere: ba.glowSphere });
+}
+
+function createBeamAction(userNode, fileNode, actionType) {
+    if (beamActions.length >= MAX_ACTIVE_BEAMS) {
+        beamPoolSkipped++;
+        return;
+    }
+    const colour = ACTION_COLOURS[actionType] || new THREE.Color(0xffffff);
+    const { beam, glowSphere } = acquireBeamVisual(colour);
 
     // Store directory node references (not positions) so the beam path updates
     // dynamically each frame as the orbital layout settles.
@@ -1498,67 +1541,59 @@ function updateBeamActions(dt) {
         const ba = beamActions[i];
         ba.progress += dt / ba.duration;
         if (ba.progress >= 1.0) {
-            scene.remove(ba.beam);
-            ba.beam.geometry.dispose();
-            ba.beam.material.dispose();
-            if (ba.glowSphere) {
-                scene.remove(ba.glowSphere);
-                ba.glowSphere.geometry.dispose();
-                ba.glowSphere.material.dispose();
-            }
+            releaseBeamVisual(ba);
             beamActions.splice(i, 1);
             continue;
         }
 
-        let points;
+        // Build beam path into reused scratch points (no per-frame allocation),
+        // then write into the pooled line's preallocated position buffer.
+        let nPts = 0;
         if (ba.pathNodes) {
             // Tree-following beam: rebuild path each frame from node references
             // so it tracks layout updates as the tree settles into position
-            const pts = [];
-            pts.push(new THREE.Vector3(0, roadY, 0));  // root at road level
+            _beamScratchPts[nPts++].set(0, roadY, 0);  // root at road level
             for (const d of ba.pathNodes) {
-                if (d.targetPos) {
-                    pts.push(new THREE.Vector3(d.targetPos.x, roadY, d.targetPos.z));
+                if (d.targetPos && nPts < BEAM_POINTS_CAP - 1) {
+                    _beamScratchPts[nPts++].set(d.targetPos.x, roadY, d.targetPos.z);
                 }
             }
             const fileHeight = Math.max(ba.file.buildingHeight || 0, 0.1);
-            pts.push(new THREE.Vector3(
+            _beamScratchPts[nPts++].set(
                 ba.file.targetPos.x,
                 fileHeight / 2,
                 ba.file.targetPos.z
-            ));
+            );
             // Fast propagation: beam grows along tree path quickly then stays full
-            const t = ba.progress;
-            const n = pts.length;
-            let cutoff;
-            if (t < propThreshold) {
-                const propT = t / propThreshold;
-                cutoff = Math.min(n, Math.floor(propT * (n - 1)) + 2);
-            } else {
-                cutoff = n;
+            if (ba.progress < propThreshold && nPts > 1) {
+                const propT = ba.progress / propThreshold;
+                nPts = Math.min(nPts, Math.floor(propT * (nPts - 1)) + 2);
             }
-            points = pts.slice(0, cutoff);
         } else {
             // Direct beam fallback (root-level files or BEAM_FOLLOW_TREE=false)
-            const userPos = ba.user.pos.clone();  // Clone — beam offset must NOT mutate user pos
-            const filePos = new THREE.Vector3(
+            _beamScratchPts[0].set(ba.user.pos.x, ba.user.pos.y, ba.user.pos.z);
+            _beamScratchPts[1].set(
                 ba.file.targetPos.x,
                 Math.max(ba.file.buildingHeight, 0.1) / 2,
                 ba.file.targetPos.z
             );
-            points = [userPos, filePos];
+            nPts = 2;
         }
 
         // Apply lateral offset to separate overlapping beams on the same path
         if (ba.beamOffset && (ba.beamOffset.x !== 0 || ba.beamOffset.z !== 0)) {
-            for (let j = 0; j < points.length; j++) {
-                points[j].x += ba.beamOffset.x;
-                points[j].z += ba.beamOffset.z;
+            for (let j = 0; j < nPts; j++) {
+                _beamScratchPts[j].x += ba.beamOffset.x;
+                _beamScratchPts[j].z += ba.beamOffset.z;
             }
         }
 
-        ba.beam.geometry.dispose();
-        ba.beam.geometry = new THREE.BufferGeometry().setFromPoints(points);
+        const posAttr = ba.beam.geometry.getAttribute('position');
+        for (let j = 0; j < nPts; j++) {
+            posAttr.setXYZ(j, _beamScratchPts[j].x, _beamScratchPts[j].y, _beamScratchPts[j].z);
+        }
+        ba.beam.geometry.setDrawRange(0, nPts);
+        posAttr.needsUpdate = true;
 
         // Fast fade-in during propagation, slow fade-out after
         let opacity;
@@ -2229,20 +2264,9 @@ function cleanupScene() {
         }
     });
 
-    // Remove beam action meshes
-    beamActions.forEach(ba => {
-        if (ba.beam) {
-            scene.remove(ba.beam);
-            if (ba.beam.geometry) ba.beam.geometry.dispose();
-            if (ba.beam.material) {
-                if (Array.isArray(ba.beam.material)) {
-                    ba.beam.material.forEach(m => m.dispose());
-                } else {
-                    ba.beam.material.dispose();
-                }
-            }
-        }
-    });
+    // Return beam visuals to the pool for reuse (not disposed: the pool
+    // survives scrubs/resets; beamActions itself is cleared by callers)
+    beamActions.forEach(ba => releaseBeamVisual(ba));
     roadLines.forEach(line => {
         scene.remove(line);
         if (line.geometry) line.geometry.dispose();
@@ -3276,6 +3300,7 @@ window.__phourceDebug = {
     setDayBatch: function(b) { batchByDay = !!b; const cb = document.getElementById('day-batch-checkbox'); if (cb) cb.checked = batchByDay; return batchByDay; },
     setCameraMode: function(m) { return setCameraMode(m); },
     get cameraMode() { return cameraMode; },
+    get beamPool() { return { active: beamActions.length, pooled: beamPool.length, created: beamPoolCreated, skipped: beamPoolSkipped, maxActive: MAX_ACTIVE_BEAMS }; },
     get rootDims() { return root ? { w: root.calculatedOuterWidth, d: root.calculatedOuterDepth } : null; },
     get userDebug() {
         if (!users || users.size === 0) return null;

@@ -72,8 +72,13 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
       and predictive zoom off, scrubbing does not reposition. Fresh loads
       (init/drop) always frame the camera once, in every mode; switching
       back to Auto resumes fitting next frame.)
-- [ ] Perf for 100k-entry logs: beam pooling/instancing (currently one mesh
+- [x] Perf for 100k-entry logs: beam pooling/instancing (currently one mesh
       per action).
+      (2026-12-15: beam+glow visuals pooled and reused (no per-action or
+      per-frame geometry/material allocation; preallocated line buffers +
+      scratch points; one shared glow geometry). Concurrent beams capped
+      at 512 - excess actions are processed but their beams skipped.
+      Pool counters exposed as __phourceDebug.beamPool.)
 - [ ] Docs hygiene: sync README with reality (beams are A blue / M purple /
       D red; files always white), prune examples/ (35 screenshots) to a few,
       keep IMPLEMENTATION_LOG.md as the session history.
