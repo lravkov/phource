@@ -8,6 +8,10 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { parseLogText } from './js/logparse.js';
+import { buildLocSeriesData, formatLoc } from './js/locseries.js';
+import { buildStatsData } from './js/statsmodel.js';
+import { drawLocChartTo } from './js/locchartdraw.js';
 
 // === Constants ===
 const POWER_CONSTANT_P = 0.2;
@@ -155,16 +159,6 @@ let forceCooling = 1.0;
 
 // === Utility functions ===
 
-function colourHash(str) {
-    // Ikeda aesthetic: monochromatic — all nodes pure white
-    return new THREE.Color(0xffffff);
-}
-
-function hexToColor(hex) {
-    // Ikeda aesthetic: no colour overrides — all white
-    return new THREE.Color(0xffffff);
-}
-
 function calculateHeightPower(x, k, p) {
     if (k < 0 && p % 1 !== 0) return NaN;
     if (x < 0) x = 0;
@@ -178,11 +172,6 @@ function calculateWidthPower(x, k, p) {
     if (x < 0) x = 0;
     const kValue = (k < 0 && power % 2 === 0) ? Math.abs(k) : k;
     return x * Math.pow(kValue, power);
-}
-
-function getHeatColor(heatInput) {
-    // Ikeda aesthetic: no heat colour mapping — all white
-    return new THREE.Color(0xffffff);
 }
 
 function calculateFileDimensions(loc, count) {
@@ -1605,26 +1594,6 @@ function updateBeamActions(dt) {
 
 // === Log parsing ===
 
-function parseLogEntry(line) {
-    const parts = line.trim().split('|');
-    if (parts.length < 5) return null;
-    return {
-        timestamp: parseInt(parts[0], 10),
-        username: parts[1],
-        action: parts[2],
-        filepath: parts[3],
-        loc: parseInt(parts[4], 10),
-        count: parts[5] ? parseInt(parts[5], 10) : 1,
-        colour: parts[6] || '',
-        branch: parts[7] || 'main',
-    };
-}
-
-function parseLogText(text) {
-    return text.trim().split('\n')
-        .map(parseLogEntry).filter(e => e !== null);
-}
-
 function registerEntries(rawEntries, branchName) {
     rawEntries.forEach(e => {
         // Use branch field from the entry itself; fall back to branchName param
@@ -1692,53 +1661,16 @@ function removeDeletedFilesFromTree(node) {
 // same-named files on different branches are counted separately.
 
 function buildLocSeries() {
-    locSeries = [];
-    locTotalByEntry = new Array(logEntries.length).fill(0);
-    locSeriesMax = 0;
-    const liveLoc = new Map();  // branch-prefixed path -> loc
-    let total = 0;
-    for (let i = 0; i < logEntries.length; i++) {
-        const entry = logEntries[i];
-        const branch = entry.branch || primaryBranch || 'main';
-        const filePath = branch !== (primaryBranch || 'main') ? branch + '/' + entry.filepath : entry.filepath;
-        const loc = Number.isFinite(entry.loc) ? entry.loc : 0;
-        if (entry.action === 'A' || entry.action === 'M') {
-            total += loc - (liveLoc.get(filePath) || 0);
-            liveLoc.set(filePath, loc);
-        } else if (entry.action === 'D') {
-            total -= (liveLoc.get(filePath) || 0);
-            liveLoc.delete(filePath);
-        }
-        if (total < 0) total = 0;
-        locTotalByEntry[i] = total;
-        if (total > locSeriesMax) locSeriesMax = total;
-        // One series point per distinct timestamp: overwrite the point being
-        // built until the timestamp changes, then start a new one.
-        const last = locSeries[locSeries.length - 1];
-        if (last && last.ts === entry.timestamp) {
-            last.total = total;
-            last.index = i;
-        } else {
-            locSeries.push({ ts: entry.timestamp, total, index: i });
-        }
-    }
+    const data = buildLocSeriesData(logEntries, primaryBranch);
+    locSeries = data.series;
+    locTotalByEntry = data.byEntry;
+    locSeriesMax = data.max;
     _locChartLastDrawnIndex = -1;
 }
 
 function currentTotalLoc() {
     if (commitIndex <= 0 || locTotalByEntry.length === 0) return 0;
     return locTotalByEntry[Math.min(commitIndex - 1, locTotalByEntry.length - 1)] || 0;
-}
-
-function formatLoc(n) {
-    return Math.round(n).toLocaleString('en-US');
-}
-
-function formatLocAxis(n) {
-    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
-    if (n >= 10000) return Math.round(n / 1000) + 'k';
-    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
-    return String(Math.round(n));
 }
 
 function drawLocChart() {
@@ -1761,141 +1693,22 @@ function drawLocChart() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const currentTotal = currentTotalLoc();
-    const padL = 6, padR = 6;
-    const plotTop = 26, plotBottom = cssH - 16;
-    const plotW = cssW - padL - padR;
-    const plotH = Math.max(plotBottom - plotTop, 10);
-    const yMax = locSeriesMax > 0 ? locSeriesMax : 1;
-    const tsRange = (maxTimestamp - minTimestamp) || 1;
-    const xFor = (ts) => padL + ((ts - minTimestamp) / tsRange) * plotW;
-    const yFor = (total) => plotBottom - (total / yMax) * plotH;
-
-    ctx.font = '11px "Courier New", monospace';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.textAlign = 'left';
-    ctx.fillText('TOTAL LOC', padL, 14);
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'right';
-    ctx.fillText(formatLoc(currentTotal), cssW - padR, 14);
-
-    if (locSeries.length === 0) {
-        ctx.fillStyle = 'rgba(255,255,255,0.4)';
-        ctx.textAlign = 'left';
-        ctx.fillText('no data', padL, plotTop + 12);
-        _locChartLastDrawnIndex = commitIndex;
-        return;
-    }
-
-    // Max-value axis label (top of plot, muted)
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.textAlign = 'left';
-    ctx.fillText(formatLocAxis(yMax), padL, plotTop - 4);
-
-    // Downsample long histories to ~2 points per pixel column; the yMax
-    // above is computed over the full series, so peaks stay honest.
-    const stride = Math.max(1, Math.ceil(locSeries.length / (plotW * 2)));
-    const sampled = [];
-    for (let i = 0; i < locSeries.length; i += stride) sampled.push(locSeries[i]);
-    if (sampled[sampled.length - 1] !== locSeries[locSeries.length - 1]) {
-        sampled.push(locSeries[locSeries.length - 1]);
-    }
-
-    const cursorTs = commitIndex > 0 && commitIndex <= logEntries.length
-        ? logEntries[commitIndex - 1].timestamp
-        : minTimestamp;
-
-    // Future (not yet reached) portion — faint
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    let started = false;
-    for (const p of sampled) {
-        if (p.ts < cursorTs) continue;
-        const x = xFor(p.ts), y = yFor(p.total);
-        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    // Elapsed portion — solid, with a faint area fill under it
-    ctx.beginPath();
-    started = false;
-    let lastX = padL, lastY = yFor(0);
-    for (const p of sampled) {
-        if (p.ts > cursorTs) break;
-        const x = xFor(p.ts), y = yFor(p.total);
-        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-        lastX = x; lastY = y;
-    }
-    if (started) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.lineTo(lastX, plotBottom);
-        ctx.lineTo(padL, plotBottom);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fill();
-    }
-
-    // Cursor: vertical line + marker at the current commit
-    const cx = xFor(cursorTs);
-    const cy = commitIndex > 0 ? yFor(currentTotal) : yFor(0);
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cx, plotTop);
-    ctx.lineTo(cx, plotBottom);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.strokeStyle = '#000000';
-    ctx.stroke();
-
-    // Hover crosshair (mouse over chart): line, dot, date + total readout
-    if (locHover) {
-        const hx = xFor(locHover.ts);
-        const hy = yFor(locHover.total);
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(hx, plotTop);
-        ctx.lineTo(hx, plotBottom);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(hx, hy, 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-        const hoverDate = new Date(locHover.ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-        const hoverText = `${hoverDate} · ${formatLoc(locHover.total)}`;
-        ctx.font = '11px "Courier New", monospace';
-        if (hx < cssW * 0.55) {
-            ctx.textAlign = 'left';
-            ctx.fillText(hoverText, hx + 6, Math.max(hy - 6, plotTop + 8));
-        } else {
-            ctx.textAlign = 'right';
-            ctx.fillText(hoverText, hx - 6, Math.max(hy - 6, plotTop + 8));
-        }
-        ctx.font = '11px "Courier New", monospace';
-    }
-
-    // Baseline + first/last year labels
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-    ctx.beginPath();
-    ctx.moveTo(padL, plotBottom);
-    ctx.lineTo(cssW - padR, plotBottom);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.textAlign = 'left';
-    ctx.fillText(String(new Date(minTimestamp * 1000).getFullYear()), padL, cssH - 4);
-    ctx.textAlign = 'right';
-    ctx.fillText(String(new Date(maxTimestamp * 1000).getFullYear()), cssW - padR, cssH - 4);
-
+    drawLocChartTo(ctx, {
+        cssW, cssH,
+        series: locSeries,
+        maxLoc: locSeriesMax,
+        minTs: minTimestamp,
+        maxTs: maxTimestamp,
+        currentTotal: currentTotalLoc(),
+        cursorTs: (commitIndex > 0 && commitIndex <= logEntries.length)
+            ? logEntries[commitIndex - 1].timestamp
+            : minTimestamp,
+        hasCursor: commitIndex > 0,
+        hover: locHover,
+    });
     _locChartLastDrawnIndex = commitIndex;
 }
+
 
 // === Simulation ===
 
@@ -2507,42 +2320,18 @@ function formatDateShort(ts) {
     return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function prefixedPath(entry) {
-    const branch = entry.branch || primaryBranch || 'main';
-    return branch !== (primaryBranch || 'main') ? branch + '/' + entry.filepath : entry.filepath;
-}
-
 function buildStats() {
+    const data = buildStatsData(logEntries, primaryBranch);
     perFileStats.clear();
+    data.perFileStats.forEach((v, k) => perFileStats.set(k, v));
     perAuthorStats.clear();
-    for (const entry of logEntries) {
-        const path = prefixedPath(entry);
-        let fs = perFileStats.get(path);
-        if (!fs) {
-            fs = { path, commits: 0, adds: 0, mods: 0, dels: 0, authors: new Map(), firstTs: Infinity, lastTs: -Infinity, lastLoc: 0 };
-            perFileStats.set(path, fs);
-        }
-        fs.commits++;
-        if (entry.action === 'A') fs.adds++; else if (entry.action === 'M') fs.mods++; else if (entry.action === 'D') fs.dels++;
-        fs.authors.set(entry.username, (fs.authors.get(entry.username) || 0) + 1);
-        if (entry.timestamp < fs.firstTs) fs.firstTs = entry.timestamp;
-        if (entry.timestamp > fs.lastTs) { fs.lastTs = entry.timestamp; fs.lastLoc = entry.loc || 0; }
-
-        let au = perAuthorStats.get(entry.username);
-        if (!au) {
-            au = { name: entry.username, commits: 0, files: new Set(), firstTs: Infinity, lastTs: -Infinity };
-            perAuthorStats.set(entry.username, au);
-        }
-        au.commits++;
-        au.files.add(path);
-        if (entry.timestamp < au.firstTs) au.firstTs = entry.timestamp;
-        if (entry.timestamp > au.lastTs) au.lastTs = entry.timestamp;
-    }
-    topChurnedFiles = [...perFileStats.values()].sort((a, b) => b.commits - a.commits).slice(0, 10);
-    topAuthors = [...perAuthorStats.values()].sort((a, b) => b.commits - a.commits).slice(0, 10);
+    data.perAuthorStats.forEach((v, k) => perAuthorStats.set(k, v));
+    topChurnedFiles = data.topChurnedFiles;
+    topAuthors = data.topAuthors;
     populateFocusSelect();
     renderLeaderboard();
 }
+
 
 function populateFocusSelect() {
     const sel = document.getElementById('stats-focus-select');

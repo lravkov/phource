@@ -49,9 +49,13 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
 
 ## P2 - robustness
 
-- [ ] Split public/phource.js into modules (data/replay, layout, scene,
+- [x] Split public/phource.js into modules (data/replay, layout, scene,
       UI/chart). Remove dead stubs colourHash/hexToColor/getHeatColor
       (all return white) or restore an optional colour mode.
+      (2026-12-15: extracted pure modules logparse/locseries/statsmodel/
+      locchartdraw under public/js/; full state-object split of the
+      rendering core deferred as too risky for one step. Dead colour stubs
+      removed; files stay white by design.)
 - [ ] Tests: generator tests against a fixture git repo (add/modify/delete/
       rename/binary/branch), replay tests for the LOC series. Add CI syntax
       check. tests/ currently holds only a data file.
