@@ -34,11 +34,14 @@ phource fills both gaps in a single 3D visualization:
 ## Quickstart
 
 ```bash
-npm install
-node bin/phource.js /path/to/your/repo   # generates the log, starts the server, opens the browser
+npx --yes phource /path/to/your/repo   # generates the log, starts the server, opens the browser
 ```
 
-Then open `http://localhost:3000` in your browser (the CLI opens it for you unless `--no-browser` is passed).
+Then open `http://localhost:3000` in your browser (the CLI opens it for you unless `--no-browser` is passed). Only requirements: Node 18+ and git.
+
+Prefer a permanent install? `npm install -g phource`, then run `phource /path/to/your/repo` anywhere.
+
+From a clone instead: `npm install && node bin/phource.js /path/to/your/repo`.
 
 You can also just preview the bundled demo data (a gource repository log, clearly bannered as demo):
 

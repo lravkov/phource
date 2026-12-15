@@ -123,9 +123,14 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       (or -o <path>). Python generator + tests removed, CI setup-python
       dropped, README updated. Verified e2e: CLI --pr serves both temp
       logs, public/ untouched.)
-- [ ] Publish to npm as `phource` (name verified free 2026-12-15) and
+- [x] Publish to npm as `phource` (name verified free 2026-12-15) and
       verify `npx phource <repo>` end-to-end from a clean directory with
       no clone. README quickstart leads with npx.
+      (2026-12-15: published phource@0.1.0 by maintainer (npm 2FA via
+      security-key browser auth). Verified: registry serves 0.1.0 and
+      `npx --yes phource <fixture>` from a clean cwd generated + served
+      the fixture log with all assets 200. README quickstart now leads
+      with npx.)
       (Prep done 2026-12-15: LICENSE added, lean `files` allowlist
       (334KB tarball, 15 files - no examples/GIF), unused `three` Node dep
       dropped, npm page metadata added. Verified locally: `npm pack` +
