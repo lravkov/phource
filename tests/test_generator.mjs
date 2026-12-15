@@ -59,6 +59,15 @@ before(() => {
     fs.appendFileSync(path.join(repo, 'b.py'), 'l9\n');
     git('rm', '-q', 'del.py');
     commit('c4-rename-delete', '2024-01-04T10:00:00Z');
+
+    // c5/c6: feature branch merged back into main (merge commit on 01-06)
+    git('checkout', '-qb', 'feat2');
+    fs.writeFileSync(path.join(repo, 'feat2.py'), 'f1\nf2\n');
+    commit('c5-feature2', '2024-01-05T10:00:00Z');
+    git('checkout', '-q', 'main');
+    envExtra = { GIT_AUTHOR_DATE: '2024-01-06T10:00:00Z', GIT_COMMITTER_DATE: '2024-01-06T10:00:00Z' };
+    gitEnv('merge', '--no-ff', 'feat2', '-m', 'merge feat2');
+    envExtra = {};
 });
 
 after(() => {
@@ -113,4 +122,20 @@ test('PR diff: only feature commits, pre-existing files seeded', () => {
 test('exclude pattern drops matching files', () => {
     const rows = generate('--branch', 'main', '--exclude', 'del.py');
     assert.equal(rows.some(r => r.filepath === 'del.py'), false);
+});
+
+test('merge policy (branch mode): merged diff lands on the merge commit', () => {
+    const rows = generate('--branch', 'main');
+    const feat2 = rows.filter(r => r.filepath === 'feat2.py');
+    // Single A entry at the MERGE timestamp (2024-01-06T10:00:00Z), none at
+    // the side-branch commit timestamp (2024-01-05) — no double-counting.
+    assert.deepEqual(feat2.map(r => [r.action, r.loc, r.timestamp]),
+        [['A', 2, 1704535200]]);
+});
+
+test('merge policy (default mode): side commits shown, merge emits nothing', () => {
+    const rows = generate();
+    const feat2 = rows.filter(r => r.filepath === 'feat2.py');
+    assert.deepEqual(feat2.map(r => [r.action, r.loc, r.timestamp]),
+        [['A', 2, 1704448800]]);  // 2024-01-05T10:00:00Z (feature commit)
 });

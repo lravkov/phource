@@ -244,10 +244,14 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       <=2.2x for <600 files (spacing forceSize unchanged). All no-ops at
       >=600 files (tnom look unchanged). phource repo bounds 11410 ->
       2904 wide; span ~33% -> ~44% of frame.)
-- [ ] Merge-commit policy: decide and document handling (git log
+- [x] Merge-commit policy: decide and document handling (git log
       --numstat shows nothing for merges; side-branch commits still
       count). Implement if a clean option exists (e.g. --diff-merges
       first-parent), else document in README.
+      (2026-12-15: implemented --diff-merges=first-parent in branch mode
+      only (merged diff lands on the merge commit; side commits excluded
+      by --first-parent, no double-counting); default/PR modes unchanged.
+      Fixture tests for both modes; policy documented in README.)
 - [ ] Generated-file noise presets: default exclusions for lockfiles /
       minified / vendored paths in the generator, with a --no-default-
       excludes escape hatch; surface active filters in the UI somewhere.

@@ -82,6 +82,8 @@ node bin/phource.js /path/to/repo --pr main --branch feature-branch
 
 phource will automatically load both and display them side-by-side with dynamic offsetting based on each tree's bounding box. In the viewer, "Load branch log..." appends a second log as the comparison branch.
 
+**Merge commits:** in single-branch mode (`--branch`, which follows first-parent history) a merge commit shows the entire merged diff — work appears to land on the branch at merge time, and the side-branch commits are not listed separately (no double-counting). In full-history and PR-diff modes, side-branch commits are shown individually and merge commits themselves emit no entries.
+
 ## Screenshots
 
 ![phource mid-animation](examples/phource-tnombot-bugs-mid.png)

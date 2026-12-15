@@ -114,7 +114,13 @@ function runGitLog(repoPath, branch, authorTime, base) {
     if (base) {
         cmd.push(branch ? `${base}..${branch}` : `${base}..HEAD`);
     } else if (branch) {
-        cmd.push('--first-parent', branch);
+        // Merge policy (branch/first-parent mode only): show the merged
+        // diff on the merge commit itself (--diff-merges=first-parent), so
+        // work "lands" on the branch at merge time. Side-branch commits
+        // are excluded by --first-parent, so nothing is double-counted.
+        // Full-history and PR-range modes keep the default: side commits
+        // are shown individually and merge commits emit no entries.
+        cmd.push('--diff-merges=first-parent', '--first-parent', branch);
     }
     return execFileSync(cmd[0], cmd.slice(1), { cwd: repoPath, encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 });
 }
