@@ -13,46 +13,67 @@ phource fills both gaps in a single 3D visualization:
 
 ## Features
 
-- 3D city-blocks-style visualization with LOC-proportional file volumes
-- Per-user avatar tracking with colored beams (green = add, purple = modify, red = delete)
-- Time scrubbing and play/pause controls
-- Predictive camera zoom with 5-commit lookahead
-- Directory hover tooltips
-- Multi-branch side-by-side comparison — load two branch logs to visualize them as two offset 3D tree universes in a shared timeline
+- 3D city-blocks-style visualization with LOC-proportional file volumes (files are always pure white; size/height encode LOC × churn)
+- Per-user actors with colored action beams (blue = add, purple = modify, red = delete)
+- Time scrubbing (bottom bar), play/pause, playback speed (0.25x–10x), and optional day-batching for huge histories
+- Total-LOC history chart (upper right) with hover readout and click-to-scrub
+- Stats panel: click any file/directory for LOC, commit counts, first/last touched and top authors; top-author and most-churned-file leaderboards; file search; focus mode to isolate one author
+- Export: PNG snapshot and WebM canvas recording (great for READMEs and talks)
+- Camera modes: Auto (predictive zoom with bounce), Locked (frozen frame, for recording), Free (manual orbiting only)
+- Predictive camera zoom with 5-commit lookahead (Auto mode)
+- Hover tooltips for files and directories
+- Multi-branch side-by-side comparison — load two branch logs to visualize them as two offset 3D tree universes in a shared timeline, including PR-diff mode (see below)
+- Load logs three ways: generated into `public/` by the CLI, via `?log=<url>` URL param, or by dragging-and-dropping / picking a log file in the browser (works on static hosting)
 
 ## Quickstart
 
 ```bash
 npm install
+node bin/phource.js /path/to/your/repo   # generates the log, starts the server, opens the browser
+```
+
+Then open `http://localhost:3000` in your browser (the CLI opens it for you unless `--no-browser` is passed).
+
+You can also just preview the bundled demo data (a gource repository log, clearly bannered as demo):
+
+```bash
 node index.js
 ```
 
-Then open `http://localhost:3000` in your browser.
-
 ### Loading your git history
 
-Generate a log from any git repository:
+The CLI generates a log from any git repository (it finds a working Python 3 automatically):
 
 ```bash
-python scripts/generate-log.py /path/to/your/repo
+node bin/phource.js /path/to/your/repo          # log the repo's current branch
+node bin/phource.js /path/to/your/repo --port 8080
+npm run gen-log                                  # generate public/phource.log only (current directory's repo)
 ```
 
-### Comparing two branches
+Or generate a log file yourself and load it in the browser three ways — drag & drop it anywhere on the page, click "Load log...", or point the viewer at a URL: `http://localhost:3000/?log=<url-to-log>` (add `&branchLog=<url>` for a second comparison log). The drag & drop / picker paths work on plain static hosting with no server at all.
+
+### Comparing two branches / PR mode
 
 Generate logs for each branch and place them in `public/`:
 
 ```bash
-python scripts/generate-log.py /path/to/repo --output public/phource.log
+node bin/phource.js /path/to/repo --generate-only
 python scripts/generate-log.py /path/to/repo --branch feature-branch --output public/phource-branch.log
 ```
 
-phource will automatically load both and display them side-by-side with dynamic offsetting based on each tree's bounding box.
+For a PR review, generate the base history plus only the PR's own commits (`base..branch`, with pre-existing files seeded to their true LOC):
+
+```bash
+node bin/phource.js /path/to/repo --pr main --branch feature-branch
+```
+
+phource will automatically load both and display them side-by-side with dynamic offsetting based on each tree's bounding box. In the viewer, "Load branch log..." appends a second log as the comparison branch.
 
 ## Screenshots
 
 ![phource mid-animation](examples/phource-tnombot-bugs-mid.png)
 
-*Mid-animation: full git history of a 1882-commit repository (master branch). File buildings sized by churn, colored action beams (green=add, purple=modify, red=delete), user tracking triangle. No road crossings, no flickering.*
+*Mid-animation: full git history of a 1882-commit repository (master branch). Colored action beams (blue=add, purple=modify, red=delete), user tracking triangle. No road crossings, no flickering.*
 
 ![phource settled view](examples/phource-tnombot-bugs-final.png)
 
@@ -86,10 +107,21 @@ When two log files are loaded (`phource.log` for `main` and `phource-branch.log`
 
 The camera centers on the combined scene bounds, and the predictive zoom accounts for both trees' growth.
 
+## Code layout
+
+- `public/phource.js` — main visualization engine (scene, orbital layout, users/beams, camera, stats UI)
+- `public/js/logparse.js` — phource log format parsing (pure)
+- `public/js/locseries.js` — total-LOC-over-history replay + formatting (pure)
+- `public/js/statsmodel.js` — lifetime per-file/per-author statistics (pure)
+- `public/js/locchartdraw.js` — LOC chart rendering onto a 2D canvas
+- `scripts/generate-log.py` — git history → phource log (rename-aware, binary-skipping, `--branch` and PR-diff `--base` modes)
+- `bin/phource.js` — CLI: generate log, start server, open browser (`--pr <base> --branch <name>` for PR reviews)
+
+Tests: `npm test` runs the generator tests (fixture git repo) and the pure-module tests. Development history and the current roadmap live in `IMPLEMENTATION_LOG.md` and `ROADMAP.md`.
+
 ## Roadmap
 
-- [ ] GitHub PR integration (contextual file history during review)
-- [ ] Focus mode (highlight one user/team, dim others)
+See [ROADMAP.md](ROADMAP.md) for the full P0/P1/P2 plan and status. Done so far: log loading everywhere (URL param, drag & drop, picker), generator correctness fixes, dynamic file-instance capacity, LOC chart with hover/click-scrub, stats panel with search and focus mode, PNG/WebM export, PR-diff mode, playback speed + day batching, camera Auto/Locked/Free toggle, beam pooling, module extraction, tests + CI.
 
 ## License
 

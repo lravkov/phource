@@ -1,5 +1,7 @@
 # phource — Implementation Log
 
+> Historical session-by-session development log (kept for reference). For current status and planned work, see ROADMAP.md.
+
 ## Session 1 — Repo Analysis (DONE)
 - Cloned gource and city-blocks into `_repos/`
 - Read all key source files of both projects

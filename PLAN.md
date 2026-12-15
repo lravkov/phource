@@ -1,5 +1,7 @@
 # phource — Plan
 
+> Original design plan (2026-10, largely superseded). Current roadmap and status: ROADMAP.md.
+
 ## Goal
 Combine gource's time-evolving animation with per-user commit actors, with city-blocks' file-size-proportional volume visualization (loc^3 volume, height factored by commit count).
 

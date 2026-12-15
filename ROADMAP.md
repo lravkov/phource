@@ -79,9 +79,13 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
       scratch points; one shared glow geometry). Concurrent beams capped
       at 512 - excess actions are processed but their beams skipped.
       Pool counters exposed as __phourceDebug.beamPool.)
-- [ ] Docs hygiene: sync README with reality (beams are A blue / M purple /
+- [x] Docs hygiene: sync README with reality (beams are A blue / M purple /
       D red; files always white), prune examples/ (35 screenshots) to a few,
       keep IMPLEMENTATION_LOG.md as the session history.
+      (2026-12-15: README rewritten to match shipped features — colours,
+      camera modes, stats/export/PR-mode, loading paths, code layout;
+      examples/ pruned 35 -> 6 curated screenshots; PLAN.md and
+      IMPLEMENTATION_LOG.md marked historical, ROADMAP.md is current.)
 
 ## Positioning
 
@@ -105,4 +109,5 @@ Avoid: generic analytics dashboards, more camera features, framework rewrites.
   fixture repo. Next: P2.
 - 2026-12-15: P2 steps 1-4 done - module extraction, test suites + CI,
   camera Auto/Locked/Free toggle, beam pooling. Remaining: docs hygiene.
+- 2026-12-15: P2 complete - docs hygiene done. All P0/P1/P2 items shipped.
 - LOC history chart landed in 941a96e (upper-right overlay, live-total replay).
