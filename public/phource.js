@@ -2736,111 +2736,111 @@ function toggleRecording() {
     if (btn) { btn.classList.add('recording'); btn.textContent = 'Stop ■'; }
 }
 
-// === GIF export ===
-// Plays the whole history from the start at boosted speed with the camera
-// locked, capturing a frame every GIF_FRAME_MS wall-clock ms, then encodes
-// an animated GIF (gifenc.js). The pre-capture state (time, camera, speed,
-// paused) is restored afterwards. Click GIF again while capturing to cancel.
-const GIF_TARGET_WIDTH = 720;
-const GIF_FRAME_MS = 100;
-const GIF_DELAY_CS = 10;
-const GIF_MAX_FRAMES = 240;
-let gifCapture = null;
-let gifCanvas = null;
-let lastGifBytes = 0;
-
-function gifStatus(text) {
-    const el = document.getElementById('gif-status');
-    if (el) el.textContent = text;
-}
-
-function startGifCapture() {
-    if (!renderer || !scene || !camera || !logEntries.length) return;
-    const btn = document.getElementById('gif-btn');
-    const saved = {
-        simTime, paused: simPaused, speed: playbackSpeed, camMode: cameraMode,
-        camPos: camera.position.clone(), target: controls ? controls.target.clone() : null,
-    };
-    resetToTime(minTimestamp);
-    setCameraMode('locked');
-    // Boost playback so the whole history fits ~GIF_MAX_FRAMES captures.
-    const estFrames = (locSeries.length * SECONDS_PER_COMMIT) / 8 * (1000 / GIF_FRAME_MS);
-    const boost = estFrames > GIF_MAX_FRAMES ? 8 * (estFrames / GIF_MAX_FRAMES) : 8;
-    playbackSpeed = boost;
-    const speedSel = document.getElementById('speed-select');
-    if (speedSel) speedSel.value = String(boost);
-    const srcW = renderer.domElement.width, srcH = renderer.domElement.height;
-    const W = Math.min(GIF_TARGET_WIDTH, srcW);
-    const H = Math.max(2, Math.round(W * srcH / srcW));
-    gifCanvas = gifCanvas || document.createElement('canvas');
-    gifCanvas.width = W; gifCanvas.height = H;
-    gifCapture = {
-        frames: [], W, H, lastAt: 0, endedAt: 0, saved,
-        ctx: gifCanvas.getContext('2d', { willReadFrequently: true }),
-    };
-    simPaused = false;
-    updatePlayPauseButton();
-    if (btn) btn.textContent = 'Stop GIF';
-    gifStatus('Capturing history as GIF (camera locked)... click GIF again to cancel');
-}
-
-function gifCaptureTick() {
-    if (!gifCapture) return;
-    const now = performance.now();
-    const ended = simTime >= maxTimestamp && commitIndex >= logEntries.length;
-    if (ended && !gifCapture.endedAt) gifCapture.endedAt = now;
-    if (now - gifCapture.lastAt >= GIF_FRAME_MS) {
-        gifCapture.lastAt = now;
-        try {
-            gifCapture.ctx.drawImage(renderer.domElement, 0, 0, gifCapture.W, gifCapture.H);
-            gifCapture.frames.push({ data: gifCapture.ctx.getImageData(0, 0, gifCapture.W, gifCapture.H).data });
-        } catch (e) { /* tainted/unavailable canvas: skip frame */ }
-        if (gifCapture.frames.length % 10 === 0) {
-            gifStatus(`Capturing GIF... ${gifCapture.frames.length} frames`);
-        }
-    }
-    if (ended && now - gifCapture.endedAt >= 300) finishGifCapture(false);
-}
-
-function finishGifCapture(cancelled) {
-    if (!gifCapture) return;
-    const cap = gifCapture;
-    gifCapture = null;
-    const btn = document.getElementById('gif-btn');
-    if (btn) btn.textContent = 'GIF';
-    // Restore pre-capture state.
-    playbackSpeed = cap.saved.speed;
-    const speedSel = document.getElementById('speed-select');
-    if (speedSel) speedSel.value = String(cap.saved.speed);
-    setCameraMode(cap.saved.camMode);
-    if (camera) camera.position.copy(cap.saved.camPos);
-    if (controls && cap.saved.target) controls.target.copy(cap.saved.target);
-    resetToTime(cap.saved.simTime);
-    simPaused = cap.saved.paused;
-    updatePlayPauseButton();
-    if (cancelled || cap.frames.length === 0) {
-        gifStatus(cancelled ? 'GIF capture cancelled' : 'GIF capture produced no frames');
-        return;
-    }
-    gifStatus(`Encoding GIF (${cap.frames.length} frames)...`);
-    setTimeout(() => {
-        try {
-            const bytes = encodeGif(cap.frames, cap.W, cap.H, GIF_DELAY_CS);
-            lastGifBytes = bytes.length;
-            downloadBlob(new Blob([bytes], { type: 'image/gif' }), 'phource.gif');
-            gifStatus(`GIF saved: ${cap.frames.length} frames, ${Math.round(bytes.length / 1024)} KB`);
-            setTimeout(() => gifStatus(''), 8000);
-        } catch (e) {
-            gifStatus('GIF encode failed: ' + e.message);
-        }
-    }, 30);
-}
-
-function toggleGifCapture() {
-    if (gifCapture) finishGifCapture(true);
-    else startGifCapture();
-}
-
+// === GIF export ===
+// Plays the whole history from the start at boosted speed with the camera
+// locked, capturing a frame every GIF_FRAME_MS wall-clock ms, then encodes
+// an animated GIF (gifenc.js). The pre-capture state (time, camera, speed,
+// paused) is restored afterwards. Click GIF again while capturing to cancel.
+const GIF_TARGET_WIDTH = 720;
+const GIF_FRAME_MS = 100;
+const GIF_DELAY_CS = 10;
+const GIF_MAX_FRAMES = 240;
+let gifCapture = null;
+let gifCanvas = null;
+let lastGifBytes = 0;
+
+function gifStatus(text) {
+    const el = document.getElementById('gif-status');
+    if (el) el.textContent = text;
+}
+
+function startGifCapture() {
+    if (!renderer || !scene || !camera || !logEntries.length) return;
+    const btn = document.getElementById('gif-btn');
+    const saved = {
+        simTime, paused: simPaused, speed: playbackSpeed, camMode: cameraMode,
+        camPos: camera.position.clone(), target: controls ? controls.target.clone() : null,
+    };
+    resetToTime(minTimestamp);
+    setCameraMode('locked');
+    // Boost playback so the whole history fits ~GIF_MAX_FRAMES captures.
+    const estFrames = (locSeries.length * SECONDS_PER_COMMIT) / 8 * (1000 / GIF_FRAME_MS);
+    const boost = estFrames > GIF_MAX_FRAMES ? 8 * (estFrames / GIF_MAX_FRAMES) : 8;
+    playbackSpeed = boost;
+    const speedSel = document.getElementById('speed-select');
+    if (speedSel) speedSel.value = String(boost);
+    const srcW = renderer.domElement.width, srcH = renderer.domElement.height;
+    const W = Math.min(GIF_TARGET_WIDTH, srcW);
+    const H = Math.max(2, Math.round(W * srcH / srcW));
+    gifCanvas = gifCanvas || document.createElement('canvas');
+    gifCanvas.width = W; gifCanvas.height = H;
+    gifCapture = {
+        frames: [], W, H, lastAt: 0, endedAt: 0, saved,
+        ctx: gifCanvas.getContext('2d', { willReadFrequently: true }),
+    };
+    simPaused = false;
+    updatePlayPauseButton();
+    if (btn) btn.textContent = 'Stop GIF';
+    gifStatus('Capturing history as GIF (camera locked)... click GIF again to cancel');
+}
+
+function gifCaptureTick() {
+    if (!gifCapture) return;
+    const now = performance.now();
+    const ended = simTime >= maxTimestamp && commitIndex >= logEntries.length;
+    if (ended && !gifCapture.endedAt) gifCapture.endedAt = now;
+    if (now - gifCapture.lastAt >= GIF_FRAME_MS) {
+        gifCapture.lastAt = now;
+        try {
+            gifCapture.ctx.drawImage(renderer.domElement, 0, 0, gifCapture.W, gifCapture.H);
+            gifCapture.frames.push({ data: gifCapture.ctx.getImageData(0, 0, gifCapture.W, gifCapture.H).data });
+        } catch (e) { /* tainted/unavailable canvas: skip frame */ }
+        if (gifCapture.frames.length % 10 === 0) {
+            gifStatus(`Capturing GIF... ${gifCapture.frames.length} frames`);
+        }
+    }
+    if (ended && now - gifCapture.endedAt >= 300) finishGifCapture(false);
+}
+
+function finishGifCapture(cancelled) {
+    if (!gifCapture) return;
+    const cap = gifCapture;
+    gifCapture = null;
+    const btn = document.getElementById('gif-btn');
+    if (btn) btn.textContent = 'GIF';
+    // Restore pre-capture state.
+    playbackSpeed = cap.saved.speed;
+    const speedSel = document.getElementById('speed-select');
+    if (speedSel) speedSel.value = String(cap.saved.speed);
+    setCameraMode(cap.saved.camMode);
+    if (camera) camera.position.copy(cap.saved.camPos);
+    if (controls && cap.saved.target) controls.target.copy(cap.saved.target);
+    resetToTime(cap.saved.simTime);
+    simPaused = cap.saved.paused;
+    updatePlayPauseButton();
+    if (cancelled || cap.frames.length === 0) {
+        gifStatus(cancelled ? 'GIF capture cancelled' : 'GIF capture produced no frames');
+        return;
+    }
+    gifStatus(`Encoding GIF (${cap.frames.length} frames)...`);
+    setTimeout(() => {
+        try {
+            const bytes = encodeGif(cap.frames, cap.W, cap.H, GIF_DELAY_CS);
+            lastGifBytes = bytes.length;
+            downloadBlob(new Blob([bytes], { type: 'image/gif' }), 'phource.gif');
+            gifStatus(`GIF saved: ${cap.frames.length} frames, ${Math.round(bytes.length / 1024)} KB`);
+            setTimeout(() => gifStatus(''), 8000);
+        } catch (e) {
+            gifStatus('GIF encode failed: ' + e.message);
+        }
+    }, 30);
+}
+
+function toggleGifCapture() {
+    if (gifCapture) finishGifCapture(true);
+    else startGifCapture();
+}
+
 function setCameraMode(mode) {
     if (!['auto', 'locked', 'free'].includes(mode)) return cameraMode;
     cameraMode = mode;
