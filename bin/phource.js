@@ -21,6 +21,8 @@ let repoPath = process.cwd();
 let port = 3000;
 let shouldOpenBrowser = true;
 let generateOnly = false;
+let prBase = null;    // --pr <base>: also generate a PR-diff branch log
+let prBranch = null;  // --branch <name>: the PR branch (default: HEAD)
 
 for (let i = 0; i < args.length; i++) {
     if (args[i] === '--port' || args[i] === '-p') {
@@ -29,6 +31,10 @@ for (let i = 0; i < args.length; i++) {
         shouldOpenBrowser = false;
     } else if (args[i] === '--generate-only') {
         generateOnly = true;
+    } else if (args[i] === '--pr') {
+        prBase = args[++i];
+    } else if (args[i] === '--branch') {
+        prBranch = args[++i];
     } else if (!args[i].startsWith('-')) {
         repoPath = path.resolve(args[i]);
     }
@@ -56,11 +62,11 @@ function isGitRepo(dir) {
     return fs.existsSync(path.join(dir, '.git'));
 }
 
-function generateLog(python, repoDir, outputPath) {
+function generateLog(python, repoDir, outputPath, extraArgs = []) {
     const script = path.join(PROJECT_DIR, 'scripts', 'generate-log.py');
     log(`Generating log from ${repoDir}...`);
     try {
-        execSync(`${python} "${script}" "${repoDir}" -o "${outputPath}"`, {
+        execSync(`${python} "${script}" "${repoDir}" ${extraArgs.join(' ')} -o "${outputPath}"`, {
             stdio: 'inherit',
             cwd: PROJECT_DIR,
         });
@@ -135,7 +141,21 @@ async function main() {
         const python = findPython();
         if (python) {
             const logPath = path.join(PROJECT_DIR, 'public', 'phource.log');
-            generatedOk = generateLog(python, repoPath, logPath);
+            if (prBase) {
+                // PR mode: full base history + the PR's own commits only
+                // (base..branch), shown side-by-side in the viewer.
+                generatedOk = generateLog(python, repoPath, logPath, ['--branch', `"${prBase}"`]);
+                const branchLogPath = path.join(PROJECT_DIR, 'public', 'phource-branch.log');
+                const prArgs = ['--base', `"${prBase}"`];
+                if (prBranch) prArgs.push('--branch', `"${prBranch}"`);
+                if (generateLog(python, repoPath, branchLogPath, prArgs)) {
+                    log(`PR log saved to ${branchLogPath}`);
+                } else {
+                    generatedOk = false;
+                }
+            } else {
+                generatedOk = generateLog(python, repoPath, logPath);
+            }
         } else {
             log('Python not found. Skipping log generation. Using existing log.');
         }

@@ -54,6 +54,10 @@ def parse_args():
     p.add_argument('--branch', '-b', default=None,
                    help='Git branch to log (e.g. "main", "feature/foo"). '
                         'If omitted, logs all branches (HEAD).')
+    p.add_argument('--base', default=None,
+                   help='Base ref for PR-diff mode: log only commits in '
+                        'base..<branch|HEAD> (the PR\'s own commits), with '
+                        'pre-existing files seeded from their parent commit.')
     return p.parse_args()
 
 
@@ -72,7 +76,7 @@ def matches_exclusions(filepath, patterns):
     return False
 
 
-def run_git_log(repo_path, branch=None, author_time=False):
+def run_git_log(repo_path, branch=None, author_time=False, base=None):
     """
     Run git log with --numstat and rename detection (-M).
 
@@ -88,7 +92,11 @@ def run_git_log(repo_path, branch=None, author_time=False):
         '--reverse', '--numstat', '-M',
         '--pretty=format:user:%aN%n' + time_format + '%n%H',
     ]
-    if branch:
+    if base:
+        # PR-diff mode: only commits reachable from the branch/HEAD but not
+        # from base. No --first-parent: a PR branch may contain merges.
+        cmd.append(f'{base}..{branch}' if branch else f'{base}..HEAD')
+    elif branch:
         cmd.extend(['--first-parent', branch])
     result = subprocess.run(cmd, cwd=repo_path, capture_output=True,
                             text=True, check=True)
@@ -291,7 +299,7 @@ def main():
         # Branch mode starts mid-history: seed first-seen files from their
         # parent commit so pre-existing files report M with true loc.
         seed_loc = None
-        if args.branch:
+        if args.branch or args.base:
             def seed_loc(commit_hash, filepath):
                 try:
                     out = subprocess.run(
@@ -300,7 +308,7 @@ def main():
                     return out.stdout.count(b'\n')
                 except (subprocess.CalledProcessError, FileNotFoundError):
                     return 0
-        raw = run_git_log(repo_path, branch_name if args.branch else None, args.author_time)
+        raw = run_git_log(repo_path, branch_name if args.branch else None, args.author_time, base=args.base)
         for timestamp, username, action, filepath, loc, file_count in \
                 parse_numstat_log(raw, args.exclude, seed_loc):
             colour = colour_hash(filepath)

@@ -33,18 +33,18 @@ window.__phourceDebug (simState, locChart, overlapCount, scrubToFraction, ...).
 
 ## P1 - make it a tool, not a toy
 
-- [ ] Export: video/GIF recording of the canvas (MediaRecorder) + PNG snapshot
+- [x] Export: video/GIF recording of the canvas (MediaRecorder) + PNG snapshot
       button. This is gource's killer use (READMEs, talks).
-- [ ] LOC chart interactivity: hover crosshair with date/total readout,
+- [x] LOC chart interactivity: hover crosshair with date/total readout,
       click-to-scrub to that timestamp.
-- [ ] Insight layer: click file/directory -> stats panel (loc, commits,
+- [x] Insight layer: click file/directory -> stats panel (loc, commits,
       last touched, top authors); top-churned-files list; author leaderboard;
       search box to find/highlight a file; focus mode (dim all but one
       user/team) - also on README roadmap.
-- [ ] PR mode (README roadmap): load base branch + a PR diff as one batch to
+- [x] PR mode (README roadmap): load base branch + a PR diff as one batch to
       show where the PR lands vs main and likely conflict areas. Considered
       the strongest wedge feature (branch divergence review).
-- [ ] Playback speed control (SECONDS_PER_COMMIT is hardcoded 0.5s) and
+- [x] Playback speed control (SECONDS_PER_COMMIT is hardcoded 0.5s) and
       optional day-batching for huge histories.
 
 ## P2 - robustness
@@ -78,4 +78,10 @@ Avoid: generic analytics dashboards, more camera features, framework rewrites.
   generator rename/binary/branch-seed fixes, dynamic instance capacity.
   Verified: fixture repo (rename/binary/delete/branch), 3,500-file log
   (capacity 3,564), drop-load replay, banner fallback. Next: P1.
+- 2026-12-15: P1 complete - export (PNG/WebM), LOC chart hover+click-scrub,
+  stats panel/leaderboards/search/focus mode, PR mode (generator --base,
+  CLI --pr), playback speed + day batching. Verified in browser against the
+  live log (stats sums, chart click scrub, day-batch 1->3 tick jump,
+  record toggle, branch append, canvas click selection) and CLI --pr on a
+  fixture repo. Next: P2.
 - LOC history chart landed in 941a96e (upper-right overlay, live-total replay).

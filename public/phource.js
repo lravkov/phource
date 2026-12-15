@@ -129,6 +129,24 @@ let locSeriesMax = 0;
 let locChartCanvas = null;
 let locChartCtx = null;
 let _locChartLastDrawnIndex = -1;
+let locHover = null;  // series point under the mouse on the LOC chart
+
+// === Playback / stats / selection state (P1) ===
+let playbackSpeed = 1;
+let batchByDay = false;
+let focusAuthor = null;             // username to isolate, or null = all
+let selectedNode = null;            // file/dir node shown in the stats panel
+let selectionHalo = null;
+const perFileStats = new Map();     // branch-prefixed path -> lifetime stats
+const perAuthorStats = new Map();   // username -> lifetime stats
+let topChurnedFiles = [];
+let topAuthors = [];
+let mediaRecorder = null;
+let recordedChunks = [];
+
+function focusDimFactor(name) {
+    return (!focusAuthor || name === focusAuthor) ? 1 : 0.12;
+}
 
 // === Force-directed layout state ===
 let forceLayoutNodes = [];
@@ -1279,10 +1297,10 @@ function updateUserAvatars(dt) {
         }
 
         userNode.currentAlpha = THREE.MathUtils.lerp(userNode.currentAlpha, userNode.targetAlpha, 0.1);
-        mesh.material.opacity = userNode.currentAlpha;
+        mesh.material.opacity = userNode.currentAlpha * focusDimFactor(name);
         mesh.material.needsUpdate = true;
         if (userNode.edgesLines && userNode.edgesLines.material) {
-            userNode.edgesLines.material.opacity = userNode.currentAlpha;
+            userNode.edgesLines.material.opacity = userNode.currentAlpha * focusDimFactor(name);
             userNode.edgesLines.material.needsUpdate = true;
         }
 
@@ -1560,7 +1578,7 @@ function updateBeamActions(dt) {
             const fadeT = (ba.progress - propThreshold) / (1 - propThreshold);
             opacity = BEAM_OPACITY * (1 - fadeT);
         }
-        ba.beam.material.opacity = opacity;
+        ba.beam.material.opacity = opacity * focusDimFactor(ba.user ? ba.user.name : '');
         ba.beam.material.needsUpdate = true;
 
         // Update glow sphere at file endpoint (offset to match beam)
@@ -1579,7 +1597,7 @@ function updateBeamActions(dt) {
                 glowScale = 0.5 + 0.5 * (ba.progress / propThreshold);
             }
             ba.glowSphere.scale.set(glowScale, glowScale, glowScale);
-            ba.glowSphere.material.opacity = opacity * 0.8;
+            ba.glowSphere.material.opacity = opacity * 0.8 * focusDimFactor(ba.user ? ba.user.name : '');
             ba.glowSphere.material.needsUpdate = true;
         }
     }
@@ -1837,6 +1855,33 @@ function drawLocChart() {
     ctx.strokeStyle = '#000000';
     ctx.stroke();
 
+    // Hover crosshair (mouse over chart): line, dot, date + total readout
+    if (locHover) {
+        const hx = xFor(locHover.ts);
+        const hy = yFor(locHover.total);
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hx, plotTop);
+        ctx.lineTo(hx, plotBottom);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(hx, hy, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        const hoverDate = new Date(locHover.ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const hoverText = `${hoverDate} · ${formatLoc(locHover.total)}`;
+        ctx.font = '11px "Courier New", monospace';
+        if (hx < cssW * 0.55) {
+            ctx.textAlign = 'left';
+            ctx.fillText(hoverText, hx + 6, Math.max(hy - 6, plotTop + 8));
+        } else {
+            ctx.textAlign = 'right';
+            ctx.fillText(hoverText, hx - 6, Math.max(hy - 6, plotTop + 8));
+        }
+        ctx.font = '11px "Courier New", monospace';
+    }
+
     // Baseline + first/last year labels
     ctx.strokeStyle = 'rgba(255,255,255,0.25)';
     ctx.beginPath();
@@ -1916,15 +1961,21 @@ function updateSimulation(dt) {
 
     _timeSinceLastCommit += dt;
 
-    if (commitIndex < logEntries.length && _timeSinceLastCommit >= SECONDS_PER_COMMIT) {
-        // Process all commits at the current timestamp (batch)
+    if (commitIndex < logEntries.length && _timeSinceLastCommit >= SECONDS_PER_COMMIT / playbackSpeed) {
+        // Process all commits at the current timestamp (batch). With day
+        // batching on, process the whole UTC day containing the next commit.
         const currentTs = logEntries[commitIndex].timestamp;
+        const batchLimit = batchByDay
+            ? (Math.floor(currentTs / 86400) + 1) * 86400 - 1
+            : currentTs + 1;
+        let lastTs = currentTs;
         while (commitIndex < logEntries.length &&
-               logEntries[commitIndex].timestamp <= currentTs + 1) {
+               logEntries[commitIndex].timestamp <= batchLimit) {
+            lastTs = logEntries[commitIndex].timestamp;
             processCommit(logEntries[commitIndex]);
             commitIndex++;
         }
-        simTime = currentTs;
+        simTime = batchByDay ? lastTs : currentTs;
         _timeSinceLastCommit = 0;
         drawLocChart();
 
@@ -2427,6 +2478,9 @@ function resetToTime(targetTimestamp) {
     settleCompleteLayout();
     updatePlayPauseButton();
     drawLocChart();
+    // Scrub rebuilds all file nodes: drop stale selection, re-apply focus tint
+    selectedNode = null;
+    refreshInstanceColorsForFocus();
     if (loadingElement) loadingElement.style.display = 'none';
     if (dateElement) dateElement.style.display = 'block';
 }
@@ -2443,12 +2497,435 @@ function updatePlayPauseButton() {
     }
 }
 
+// === Lifetime stats, selection, focus, export (P1) ===
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function formatDateShort(ts) {
+    return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function prefixedPath(entry) {
+    const branch = entry.branch || primaryBranch || 'main';
+    return branch !== (primaryBranch || 'main') ? branch + '/' + entry.filepath : entry.filepath;
+}
+
+function buildStats() {
+    perFileStats.clear();
+    perAuthorStats.clear();
+    for (const entry of logEntries) {
+        const path = prefixedPath(entry);
+        let fs = perFileStats.get(path);
+        if (!fs) {
+            fs = { path, commits: 0, adds: 0, mods: 0, dels: 0, authors: new Map(), firstTs: Infinity, lastTs: -Infinity, lastLoc: 0 };
+            perFileStats.set(path, fs);
+        }
+        fs.commits++;
+        if (entry.action === 'A') fs.adds++; else if (entry.action === 'M') fs.mods++; else if (entry.action === 'D') fs.dels++;
+        fs.authors.set(entry.username, (fs.authors.get(entry.username) || 0) + 1);
+        if (entry.timestamp < fs.firstTs) fs.firstTs = entry.timestamp;
+        if (entry.timestamp > fs.lastTs) { fs.lastTs = entry.timestamp; fs.lastLoc = entry.loc || 0; }
+
+        let au = perAuthorStats.get(entry.username);
+        if (!au) {
+            au = { name: entry.username, commits: 0, files: new Set(), firstTs: Infinity, lastTs: -Infinity };
+            perAuthorStats.set(entry.username, au);
+        }
+        au.commits++;
+        au.files.add(path);
+        if (entry.timestamp < au.firstTs) au.firstTs = entry.timestamp;
+        if (entry.timestamp > au.lastTs) au.lastTs = entry.timestamp;
+    }
+    topChurnedFiles = [...perFileStats.values()].sort((a, b) => b.commits - a.commits).slice(0, 10);
+    topAuthors = [...perAuthorStats.values()].sort((a, b) => b.commits - a.commits).slice(0, 10);
+    populateFocusSelect();
+    renderLeaderboard();
+}
+
+function populateFocusSelect() {
+    const sel = document.getElementById('stats-focus-select');
+    if (!sel) return;
+    const current = focusAuthor || '';
+    sel.innerHTML = '<option value="">(all)</option>' + [...perAuthorStats.keys()].sort()
+        .map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+    sel.value = current;
+}
+
+function setFocusAuthor(name) {
+    focusAuthor = name || null;
+    const sel = document.getElementById('stats-focus-select');
+    if (sel) sel.value = focusAuthor || '';
+    refreshInstanceColorsForFocus();
+}
+
+const _whiteColor = new THREE.Color(0xffffff);
+const _dimColor = new THREE.Color(0x3a3a3a);
+const _selectColor = new THREE.Color(0xffdd44);
+
+// Single source of truth for file instance colors: focus dimming + selection.
+function refreshInstanceColorsForFocus() {
+    if (!fileInstancedMesh || !fileInstancedMesh.instanceColor) return;
+    for (let i = 0; i < fileInstanceCount; i++) {
+        const node = fileInstanceNodes[i];
+        if (!node) continue;
+        let col = _whiteColor;
+        if (focusAuthor) {
+            const fs = perFileStats.get(node.fullPath);
+            const touched = fs && fs.authors.has(focusAuthor);
+            col = touched ? _whiteColor : _dimColor;
+        }
+        if (node === selectedNode) col = _selectColor;
+        fileInstancedMesh.setColorAt(i, col);
+    }
+    fileInstancedMesh.instanceColor.needsUpdate = true;
+}
+
+function ensureSelectionHalo() {
+    if (selectionHalo || !scene) return;
+    const geo = new THREE.RingGeometry(0.85, 1.0, 40);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffdd44, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+    selectionHalo = new THREE.Mesh(geo, mat);
+    selectionHalo.rotation.x = -Math.PI / 2;
+    selectionHalo.visible = false;
+    selectionHalo.renderOrder = 5;
+    scene.add(selectionHalo);
+}
+
+function updateSelectionHalo() {
+    if (!selectionHalo) return;
+    if (!selectedNode || !selectedNode.targetPos) { selectionHalo.visible = false; return; }
+    selectionHalo.visible = true;
+    const p = selectedNode.targetPos;
+    selectionHalo.position.set(p.x, 0.5, p.z);
+    const r = Math.max((selectedNode.forceSize || 20) * 0.9, 15);
+    selectionHalo.scale.set(r, r, r);
+}
+
+function openStatsPanel() {
+    const panel = document.getElementById('stats-panel');
+    if (panel) panel.classList.add('visible');
+}
+
+function topAuthorsHtml(authorsMap, limit) {
+    return [...authorsMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit || 3)
+        .map(([n, c]) => `<li><span class="clickable" data-author="${escapeHtml(n)}">${escapeHtml(n)}</span>: ${c}</li>`).join('');
+}
+
+function showFileStats(fs, liveNode) {
+    openStatsPanel();
+    const title = document.getElementById('stats-title');
+    if (title) title.textContent = 'FILE';
+    const el = document.getElementById('stats-content');
+    if (!el) return;
+    const status = !liveNode ? 'not present at current time'
+        : (liveNode.pendingRemoval ? 'deleted (fading out)' : 'live');
+    el.innerHTML =
+        `<div><strong>${escapeHtml(fs.path)}</strong></div><ul>` +
+        `<li>Status: ${status}</li>` +
+        `<li>Current LOC: ${liveNode ? formatLoc(liveNode.loc || 0) : '—'} (at last touch: ${formatLoc(fs.lastLoc)})</li>` +
+        `<li>Lifetime commits: ${fs.commits} (A ${fs.adds} / M ${fs.mods} / D ${fs.dels})</li>` +
+        `<li>First: ${formatDateShort(fs.firstTs)} · Last: ${formatDateShort(fs.lastTs)}</li>` +
+        `<li>Authors:<ul>${topAuthorsHtml(fs.authors)}</ul></li></ul>`;
+    wireAuthorClicks(el);
+}
+
+function showDirStats(dirNode) {
+    openStatsPanel();
+    const title = document.getElementById('stats-title');
+    if (title) title.textContent = 'DIRECTORY';
+    const el = document.getElementById('stats-content');
+    if (!el) return;
+    // Live rollup from the tree
+    let liveLoc = 0, liveFiles = 0;
+    (function walk(n) {
+        if (!n.isDirectory) return;
+        n.childFiles.forEach(f => { if (!f.pendingRemoval) { liveLoc += f.loc || 0; liveFiles++; } });
+        n.childDirectories.forEach(walk);
+    })(dirNode);
+    // Lifetime rollup from per-file stats under this prefix
+    const prefix = (dirNode.fullPath && dirNode.fullPath !== '(root)' ? dirNode.fullPath + '/' : '');
+    let commits = 0;
+    const authors = new Map();
+    for (const fs of perFileStats.values()) {
+        if (prefix && !fs.path.startsWith(prefix)) continue;
+        commits += fs.commits;
+        fs.authors.forEach((c, n) => authors.set(n, (authors.get(n) || 0) + c));
+    }
+    el.innerHTML =
+        `<div><strong>${escapeHtml(dirNode.fullPath || dirNode.name)}</strong></div><ul>` +
+        `<li>Live files: ${liveFiles} · Live LOC: ${formatLoc(liveLoc)}</li>` +
+        `<li>Lifetime commits under here: ${commits}</li>` +
+        `<li>Top authors:<ul>${topAuthorsHtml(authors)}</ul></li></ul>`;
+    wireAuthorClicks(el);
+}
+
+function showAuthorStats(name) {
+    openStatsPanel();
+    const au = perAuthorStats.get(name);
+    const title = document.getElementById('stats-title');
+    if (title) title.textContent = 'AUTHOR';
+    const el = document.getElementById('stats-content');
+    if (!el) return;
+    if (!au) { el.innerHTML = `<div><strong>${escapeHtml(name)}</strong></div><ul><li>No lifetime stats.</li></ul>`; return; }
+    el.innerHTML =
+        `<div><strong>${escapeHtml(name)}</strong></div><ul>` +
+        `<li>Commits: ${au.commits} · Files touched: ${au.files.size}</li>` +
+        `<li>First: ${formatDateShort(au.firstTs)} · Last: ${formatDateShort(au.lastTs)}</li></ul>`;
+}
+
+function wireAuthorClicks(container) {
+    container.querySelectorAll('[data-author]').forEach(span => {
+        span.addEventListener('click', () => {
+            const name = span.getAttribute('data-author');
+            showAuthorStats(name);
+            setFocusAuthor(name);
+        });
+    });
+}
+
+function renderLeaderboard() {
+    const el = document.getElementById('stats-leaderboard');
+    if (!el) return;
+    const authorItems = topAuthors.map(a =>
+        `<li><span class="clickable" data-author="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>: ${a.commits} commits, ${a.files.size} files</li>`).join('');
+    const fileItems = topChurnedFiles.map(f =>
+        `<li><span class="clickable" data-path="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>: ${f.commits}</li>`).join('');
+    el.innerHTML =
+        `<div class="section-title">TOP AUTHORS</div><ul>${authorItems}</ul>` +
+        `<div class="section-title">MOST CHURNED FILES</div><ul>${fileItems}</ul>`;
+    wireAuthorClicks(el);
+    el.querySelectorAll('[data-path]').forEach(span => {
+        span.addEventListener('click', () => selectFileByPath(span.getAttribute('data-path')));
+    });
+}
+
+function selectFileByPath(path) {
+    const liveNode = fileMap.get(path) || null;
+    selectedNode = liveNode;
+    ensureSelectionHalo();
+    refreshInstanceColorsForFocus();
+    const fs = perFileStats.get(path);
+    if (fs) showFileStats(fs, liveNode);
+    else if (liveNode) {
+        // No lifetime entry (shouldn't happen) — minimal panel
+        openStatsPanel();
+        const el = document.getElementById('stats-content');
+        if (el) el.innerHTML = `<div><strong>${escapeHtml(path)}</strong></div><ul><li>${formatLoc(liveNode.loc || 0)} LOC · ${liveNode.count} commits</li></ul>`;
+    }
+    return !!fs || !!liveNode;
+}
+
+function selectNode(nodeData, type) {
+    selectedNode = nodeData || null;
+    ensureSelectionHalo();
+    refreshInstanceColorsForFocus();
+    if (!nodeData) return;
+    if (type === 'File') {
+        const fs = perFileStats.get(nodeData.fullPath);
+        if (fs) showFileStats(fs, nodeData);
+    } else if (type === 'Directory') {
+        showDirStats(nodeData);
+    }
+}
+
+function clearSelection() {
+    selectedNode = null;
+    refreshInstanceColorsForFocus();
+    const el = document.getElementById('stats-content');
+    if (el) el.innerHTML = 'Click a file or directory in the scene,<br>or pick from the leaderboards below.';
+}
+
+function pickNodeAt(clientX, clientY) {
+    if (!raycaster || !mouse || !camera) return null;
+    mouse.x = (clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+    const intersects = raycaster.intersectObjects(pickableObjects, false);
+    for (const hit of intersects) {
+        if (hit.instanceId !== undefined) {
+            if (fileInstanceNodes[hit.instanceId]) {
+                return { nodeData: fileInstanceNodes[hit.instanceId], type: 'File' };
+            }
+        } else if (hit.object && hit.object.userData && hit.object.userData.nodeData) {
+            return { nodeData: hit.object.userData.nodeData, type: 'Directory' };
+        }
+    }
+    // Directory proximity fallback (same 30px forgiveness zone as tooltips)
+    let closest = null, closestDist = Infinity;
+    const pos = new THREE.Vector3();
+    for (const obj of pickableObjects) {
+        if (!(obj.userData && obj.userData.type === 'Directory' && obj.userData.nodeData)) continue;
+        obj.getWorldPosition(pos);
+        const ndc = pos.clone().project(camera);
+        const sx = ((ndc.x + 1) / 2) * window.innerWidth;
+        const sy = ((-ndc.y + 1) / 2) * window.innerHeight;
+        const d = Math.hypot(sx - clientX, sy - clientY);
+        if (d < 30 && d < closestDist) { closestDist = d; closest = obj; }
+    }
+    if (closest) return { nodeData: closest.userData.nodeData, type: 'Directory' };
+    return null;
+}
+
+function setupCanvasSelection() {
+    const el = renderer ? renderer.domElement : null;
+    if (!el) return;
+    let downX = 0, downY = 0, downT = 0;
+    el.addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; downT = performance.now(); });
+    el.addEventListener('pointerup', (e) => {
+        const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+        if (moved > 6 || performance.now() - downT > 500) return;  // it was a camera drag
+        const hit = pickNodeAt(e.clientX, e.clientY);
+        if (hit) selectNode(hit.nodeData, hit.type);
+        else clearSelection();
+    });
+}
+
+function renderSearchResults(query) {
+    const el = document.getElementById('stats-search-results');
+    if (!el) return;
+    const q = (query || '').trim().toLowerCase();
+    if (!q) { el.innerHTML = ''; return; }
+    const matches = [];
+    for (const fs of perFileStats.values()) {
+        if (fs.path.toLowerCase().includes(q)) {
+            matches.push(fs);
+            if (matches.length >= 8) break;
+        }
+    }
+    el.innerHTML = matches.length
+        ? '<ul>' + matches.map(f => `<li><span class="clickable" data-path="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span> (${f.commits})</li>`).join('') + '</ul>'
+        : '<div>No matches.</div>';
+    el.querySelectorAll('[data-path]').forEach(span => {
+        span.addEventListener('click', () => selectFileByPath(span.getAttribute('data-path')));
+    });
+}
+
+function setupStatsUI() {
+    const panel = document.getElementById('stats-panel');
+    const closeBtn = document.getElementById('stats-close-btn');
+    if (closeBtn && panel) closeBtn.addEventListener('click', () => panel.classList.remove('visible'));
+    const toggleBtn = document.getElementById('stats-toggle-btn');
+    if (toggleBtn && panel) toggleBtn.addEventListener('click', () => {
+        panel.classList.toggle('visible');
+        if (panel.classList.contains('visible')) renderLeaderboard();
+    });
+    const search = document.getElementById('stats-search');
+    if (search) {
+        search.addEventListener('input', () => renderSearchResults(search.value));
+        search.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                const first = document.querySelector('#stats-search-results [data-path]');
+                if (first) selectFileByPath(first.getAttribute('data-path'));
+            }
+        });
+    }
+    const focusSel = document.getElementById('stats-focus-select');
+    if (focusSel) focusSel.addEventListener('change', () => setFocusAuthor(focusSel.value || null));
+    setupCanvasSelection();
+}
+
+// === LOC chart interaction: hover readout + click-to-scrub ===
+
+function locSeriesPointAtTs(ts) {
+    if (!locSeries.length) return null;
+    let lo = 0, hi = locSeries.length - 1, best = locSeries[0];
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (locSeries[mid].ts <= ts) { best = locSeries[mid]; lo = mid + 1; }
+        else hi = mid - 1;
+    }
+    return best;
+}
+
+function setupLocChartInteraction() {
+    const canvas = document.getElementById('loc-chart');
+    if (!canvas) return;
+    const tsAtEvent = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cssW = rect.width || 264;
+        const frac = Math.min(1, Math.max(0, ((e.clientX - rect.left) - 6) / (cssW - 12)));
+        return minTimestamp + frac * ((maxTimestamp - minTimestamp) || 1);
+    };
+    canvas.addEventListener('mousemove', (e) => {
+        const point = locSeriesPointAtTs(tsAtEvent(e));
+        const changed = (!locHover || !point) || locHover.ts !== point.ts;
+        locHover = point;
+        if (changed) { _locChartLastDrawnIndex = -1; drawLocChart(); }
+    });
+    canvas.addEventListener('mouseleave', () => {
+        if (locHover) { locHover = null; _locChartLastDrawnIndex = -1; drawLocChart(); }
+    });
+    canvas.addEventListener('click', (e) => {
+        const ts = tsAtEvent(e);
+        if (logEntries.length) resetToTime(ts);
+    });
+}
+
+// === Export: PNG snapshot + WebM recording ===
+
+function downloadBlob(blob, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+function snapshotPNG() {
+    if (!renderer || !scene || !camera) return;
+    renderer.render(scene, camera);
+    renderer.domElement.toBlob((blob) => {
+        if (blob) downloadBlob(blob, 'phource-snapshot.png');
+    }, 'image/png');
+}
+
+function toggleRecording() {
+    const btn = document.getElementById('record-btn');
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        return;
+    }
+    if (!renderer || !renderer.domElement.captureStream || typeof MediaRecorder === 'undefined') {
+        console.warn('phource: canvas recording not supported in this browser');
+        return;
+    }
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+    const stream = renderer.domElement.captureStream(60);
+    mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 });
+    recordedChunks = [];
+    mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        downloadBlob(blob, 'phource.webm');
+        if (btn) { btn.classList.remove('recording'); btn.textContent = 'Record'; }
+    };
+    mediaRecorder.start(250);
+    if (btn) { btn.classList.add('recording'); btn.textContent = 'Stop ■'; }
+}
+
+function setupPlaybackUI() {
+    const speedSel = document.getElementById('speed-select');
+    if (speedSel) speedSel.addEventListener('change', () => {
+        playbackSpeed = parseFloat(speedSel.value) || 1;
+    });
+    const dayBox = document.getElementById('day-batch-checkbox');
+    if (dayBox) dayBox.addEventListener('change', () => { batchByDay = !!dayBox.checked; });
+    const snapBtn = document.getElementById('snapshot-btn');
+    if (snapBtn) snapBtn.addEventListener('click', snapshotPNG);
+    const recBtn = document.getElementById('record-btn');
+    if (recBtn) recBtn.addEventListener('click', toggleRecording);
+}
+
 // === Loading a log file dropped/picked by the user ===
 // Replaces the current simulation with the dropped/picked log's history.
 // Mirrors the post-load sequence in init(): reset state, precompute series,
 // process the initial timestamp batch silently, fade in.
 
-function loadEntriesFromText(text, branchName = 'main') {
+function loadEntriesFromText(text, branchName = 'main', replace = true) {
     const rawEntries = parseLogText(text);
     if (rawEntries.length === 0) {
         if (loadingElement) {
@@ -2459,16 +2936,20 @@ function loadEntriesFromText(text, branchName = 'main') {
         return false;
     }
 
-    // Full state reset (same order as resetToTime)
+    // Full state reset (same order as resetToTime). With replace=false the
+    // new entries are appended as an additional branch instead.
     cleanupScene();
     initTree();
     fileMap.clear();
     users.clear();
     beamActions.length = 0;
     _beamOffsetMap.clear();
-    logEntries.length = 0;
-    loadedBranches.length = 0;
-    primaryBranch = null;
+    selectedNode = null;
+    if (replace) {
+        logEntries.length = 0;
+        loadedBranches.length = 0;
+        primaryBranch = null;
+    }
     registerEntries(rawEntries, branchName);
     logEntries.sort((a, b) => a.timestamp - b.timestamp);
 
@@ -2478,6 +2959,7 @@ function loadEntriesFromText(text, branchName = 'main') {
     maxTimestamp = logEntries[logEntries.length - 1].timestamp;
     computeMaxDirDepthRemaining();
     buildLocSeries();
+    buildStats();
 
     commitIndex = 0;
     isScrubbing = true;
@@ -2518,10 +3000,10 @@ function loadEntriesFromText(text, branchName = 'main') {
     return true;
 }
 
-async function loadLogFile(file) {
+async function loadLogFile(file, asBranch = false) {
     try {
         const text = await file.text();
-        loadEntriesFromText(text, 'main');
+        loadEntriesFromText(text, asBranch ? 'branch' : 'main', !asBranch);
     } catch (e) {
         console.error('phource: failed to read dropped file', e);
     }
@@ -2533,8 +3015,17 @@ function setupLogFileLoading() {
     if (btn && input) {
         btn.addEventListener('click', () => input.click());
         input.addEventListener('change', () => {
-            if (input.files && input.files[0]) loadLogFile(input.files[0]);
+            if (input.files && input.files[0]) loadLogFile(input.files[0], false);
             input.value = '';
+        });
+    }
+    const branchBtn = document.getElementById('load-branch-btn');
+    const branchInput = document.getElementById('branch-file-input');
+    if (branchBtn && branchInput) {
+        branchBtn.addEventListener('click', () => branchInput.click());
+        branchInput.addEventListener('change', () => {
+            if (branchInput.files && branchInput.files[0]) loadLogFile(branchInput.files[0], true);
+            branchInput.value = '';
         });
     }
     window.addEventListener('dragover', (e) => { e.preventDefault(); });
@@ -2549,6 +3040,9 @@ async function init() {
     initTree();
     setupScene();
     setupLogFileLoading();
+    setupStatsUI();
+    setupPlaybackUI();
+    setupLocChartInteraction();
     try {
         // Log source priority: ?log=<url> param, then phource.log, then the
         // bundled gource demo log (flagged with a banner so it can't be
@@ -2600,6 +3094,9 @@ async function init() {
         // Pre-compute total-LOC-over-history series for the chart overlay
         // (primaryBranch is resolved by now, so branch prefixes match processCommit)
         buildLocSeries();
+
+        // Lifetime per-file/per-author stats for the stats panel
+        buildStats();
 
         // Process initial commits WITHOUT beams (scrubbing mode prevents
         // beam creation and action pushing). Tree builds silently, then
@@ -2791,6 +3288,7 @@ function animate(timestamp) {
         updateBeamActions(dt);
         updateUserAvatars(dt);
     }
+    updateSelectionHalo();
     if (cameraNeedsAutoFit) {
         // Skip auto-fit if user recently interacted with the camera
         if (performance.now() - lastUserInteraction < AUTO_FIT_COOLDOWN) {
@@ -2955,7 +3453,12 @@ window.__phourceDebug = {
     },
     get controlTarget() { return controls ? Array.from(controls.target) : null; },
     get simState() { return { simStarted, simTime, commitIndex, fileMapSize: fileMap.size, usersSize: users.size, beamCount: beamActions.length, maxCommitCount, dtSum, frameCount, isScrubbing, simPaused, minTs: minTimestamp, maxTs: maxTimestamp, loadedBranches, primaryBranch }; },
-    get locChart() { return { canvasPresent: !!document.getElementById('loc-chart'), canvasWidth: locChartCanvas ? locChartCanvas.width : 0, canvasHeight: locChartCanvas ? locChartCanvas.height : 0, points: locSeries.length, maxLoc: locSeriesMax, currentTotal: currentTotalLoc(), commitIndex, simTime, instanceCapacity: fileInstanceCapacity, first: locSeries[0] || null, last: locSeries[locSeries.length - 1] || null }; },
+    get locChart() { return { canvasPresent: !!document.getElementById('loc-chart'), canvasWidth: locChartCanvas ? locChartCanvas.width : 0, canvasHeight: locChartCanvas ? locChartCanvas.height : 0, points: locSeries.length, maxLoc: locSeriesMax, currentTotal: currentTotalLoc(), commitIndex, simTime, instanceCapacity: fileInstanceCapacity, hover: locHover, playbackSpeed, batchByDay, first: locSeries[0] || null, last: locSeries[locSeries.length - 1] || null }; },
+    statsSummary: function() { return { files: perFileStats.size, authors: perAuthorStats.size, topAuthors: topAuthors.slice(0, 3).map(a => a.name + ':' + a.commits), topChurned: topChurnedFiles.slice(0, 3).map(f => f.path + ':' + f.commits), focusAuthor, selected: selectedNode ? (selectedNode.fullPath || selectedNode.name) : null, recording: !!(mediaRecorder && mediaRecorder.state === 'recording') }; },
+    selectPath: function(p) { return selectFileByPath(p); },
+    setFocus: function(n) { setFocusAuthor(n); return focusAuthor; },
+    setSpeed: function(s) { playbackSpeed = s; const sel = document.getElementById('speed-select'); if (sel) sel.value = String(s); return playbackSpeed; },
+    setDayBatch: function(b) { batchByDay = !!b; const cb = document.getElementById('day-batch-checkbox'); if (cb) cb.checked = batchByDay; return batchByDay; },
     get rootDims() { return root ? { w: root.calculatedOuterWidth, d: root.calculatedOuterDepth } : null; },
     get userDebug() {
         if (!users || users.size === 0) return null;
