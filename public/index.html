@@ -214,6 +214,18 @@
             vertical-align: middle;
             box-sizing: border-box;
         }
+        #github-token-input {
+            background: rgba(0, 0, 0, 0.85);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 2px 8px;
+            margin-left: 8px;
+            width: 150px;
+            vertical-align: middle;
+            box-sizing: border-box;
+        }
         #pr-status {
             font-size: 11px;
             color: rgba(255, 255, 255, 0.75);
@@ -228,7 +240,7 @@
 <body>
     <canvas id="canvas"></canvas>
     <div id="tooltip"></div>
-    <div id="ui-overlay"><span id="date-display"></span><button id="load-log-btn" title="Load a phource log file (.log / .phource) - or drag &amp; drop it anywhere">Load log...</button><button id="load-branch-btn" title="Load a second (branch/PR) log to compare side-by-side">Load branch log...</button><input type="text" id="pr-url-input" placeholder="Paste GitHub PR URL..." title="GitHub PR URL (needs the local phource server backend; on the static demo this arrives with API mode)"><button id="load-pr-btn" title="Generate base + PR logs with the local backend and compare side-by-side">Load PR</button><span id="pr-status"></span></div>
+    <div id="ui-overlay"><span id="date-display"></span><button id="load-log-btn" title="Load a phource log file (.log / .phource) - or drag &amp; drop it anywhere">Load log...</button><button id="load-branch-btn" title="Load a second (branch/PR) log to compare side-by-side">Load branch log...</button><input type="text" id="pr-url-input" placeholder="Paste GitHub PR URL..." title="GitHub PR URL - uses the local backend when available, otherwise the GitHub API (rate-limited without a token)"><button id="load-pr-btn" title="Generate base + PR logs with the local backend and compare side-by-side">Load PR</button><input type="password" id="github-token-input" placeholder="GitHub token (optional)" title="Optional GitHub token to raise API rate limits. Stored only in this browser's localStorage and sent only to api.github.com."><span id="pr-status"></span></div>
     <input type="file" id="log-file-input" accept=".log,.phource,.txt,text/plain">
     <input type="file" id="branch-file-input" accept=".log,.phource,.txt,text/plain">
     <div id="stats-panel">
@@ -288,6 +300,6 @@
             }
         }
     </script>
-    <script type="module" src="phource.js?v=145"></script>
+    <script type="module" src="phource.js?v=146"></script>
 </body>
 </html>

@@ -154,7 +154,7 @@ then scale proof. Items are step-sized for review-between-steps pacing.
 
 ### P3.2 The wedge: PR preview + shareability
 
-- [ ] Paste-a-PR-URL flow: user pastes a GitHub PR URL, gets base + PR
+- [x] Paste-a-PR-URL flow: user pastes a GitHub PR URL, gets base + PR
       side-by-side. Decide backend first (small hosted service that
       shallow-clones and runs the Node generator vs GitHub API plumbing -
       API is rate-limited and per-commit-file-expensive; clone backend is
@@ -174,7 +174,14 @@ then scale proof. Items are step-sized for review-between-steps pacing.
       reusable generateLogLines core, paste-URL input + Load PR in viewer.
       Verified: unit/integration tests (local-path + file:// clone modes),
       live clone of octocat/Hello-World#11923 through the backend and the
-      browser UI. Mode B (GitHub API browser fallback) is the next step.)
+      browser UI. Mode B shipped 2026-12-15: public/js/prlog.js pure
+      builders (unit-tested), loadPrViaApi in the viewer (PR metadata +
+      paginated commits + per-commit files, base-content LOC seeding with
+      binary detection capped at 120 files, base snapshot via trees API
+      with size-estimated LOC), optional token in localStorage, automatic
+      backend-first-then-API fallback in the same paste box. Verified on
+      static hosting (no backend): Hello-World#11923 loaded via API mode
+      with the same seeded result as clone mode.)
 - [ ] Shareable view state in the URL: log source, time fraction, camera
       mode, focus author, selected file - round-tripped on load and
       updated (debounced) on change. Every screenshot/GIF post can then

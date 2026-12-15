@@ -11,6 +11,7 @@ import {
 } from '../public/js/locseries.js';
 import { buildStatsData } from '../public/js/statsmodel.js';
 import { drawLocChartTo } from '../public/js/locchartdraw.js';
+import { parsePrUrl, buildPrLogLines, buildSnapshotLines } from '../public/js/prlog.js';
 
 const SAMPLE = [
     '1700000000|Ann|A|src/a.py|100|1|ABCDEF|main',
@@ -112,4 +113,51 @@ test('drawLocChartTo draws title, current total, and handles empty series', () =
         currentTotal: 0, cursorTs: 1700000000, hasCursor: false, hover: null,
     });
     assert.ok(empty.calls.fillText.map(c => c[0]).includes('no data'));
+});
+
+test('parsePrUrl accepts PR URLs and shorthand, rejects junk', () => {
+    assert.deepEqual(parsePrUrl('https://github.com/o/r/pull/3'), { owner: 'o', repo: 'r', pr: 3 });
+    assert.deepEqual(parsePrUrl('o/r#9'), { owner: 'o', repo: 'r', pr: 9 });
+    assert.equal(parsePrUrl('https://gitlab.com/o/r/pull/3'), null);
+    assert.equal(parsePrUrl(''), null);
+});
+
+test('buildPrLogLines: seeded LOC, rename carry, binary skip, delete', () => {
+    const commits = [
+        { timestamp: 100, author: 'Ann', files: [
+            { filename: 'src/a.py', status: 'modified', additions: 10, deletions: 2 },
+            { filename: 'src/b.py', status: 'added', additions: 40, deletions: 0 },
+            { filename: 'img/logo.png', status: 'modified', additions: 0, deletions: 0 },
+        ]},
+        { timestamp: 200, author: 'Bob', files: [
+            { filename: 'src/c.py', status: 'renamed', previous_filename: 'src/b.py', additions: 5, deletions: 0 },
+            { filename: 'src/a.py', status: 'removed', additions: 0, deletions: 108 },
+        ]},
+    ];
+    const seeds = new Map([['src/a.py', 100], ['img/logo.png', 999]]);
+    const lines = buildPrLogLines(commits, seeds, new Set(['img/logo.png']), 'feature');
+    // a.py seeded 100 -> M 108; b.py added 40; logo skipped (binary);
+    // rename b->c carries 40 -> M 45; a.py removed -> D 0.
+    assert.deepEqual(lines, [
+        '100|Ann|M|src/a.py|108|1||feature',
+        '100|Ann|A|src/b.py|40|1||feature',
+        '200|Bob|M|src/c.py|45|2||feature',
+        '200|Bob|D|src/a.py|0|2||feature',
+    ]);
+});
+
+test('buildSnapshotLines emits A entries with estimated LOC, skips non-blobs', () => {
+    const lines = buildSnapshotLines(
+        [
+            { path: 'src/a.py', type: 'blob', size: 450 },
+            { path: 'src', type: 'tree' },
+            { path: 'README.md', type: 'blob', size: 90 },
+        ],
+        1000, 'Ann', 'main',
+        (e) => Math.max(1, Math.round(e.size / 45)),
+    );
+    assert.deepEqual(lines, [
+        '1000|Ann|A|src/a.py|10|1||main',
+        '1000|Ann|A|README.md|2|1||main',
+    ]);
 });

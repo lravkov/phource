@@ -12,6 +12,7 @@ import { parseLogText } from './js/logparse.js';
 import { buildLocSeriesData, formatLoc } from './js/locseries.js';
 import { buildStatsData } from './js/statsmodel.js';
 import { drawLocChartTo } from './js/locchartdraw.js';
+import { parsePrUrl, buildPrLogLines, buildSnapshotLines } from './js/prlog.js';
 
 // === Constants ===
 const POWER_CONSTANT_P = 0.2;
@@ -2848,14 +2849,18 @@ async function loadLogFile(file, asBranch = false) {
     }
 }
 
-// Paste-a-PR-URL: ask the local backend (phource server) to clone +
-// generate base/PR logs, then load them side-by-side. On static hosting
-// (no backend) this fails gracefully until API mode lands.
+// Paste-a-PR-URL: try the local backend first (accurate clone+generate),
+// fall back to GitHub API mode (works on static hosting, degraded base).
 async function loadPrFromUrl(url) {
     const statusEl = document.getElementById('pr-status');
     const setStatus = (t) => { if (statusEl) statusEl.textContent = t; };
-    setStatus('Asking local backend to fetch PR (clone + generate)...');
+    const parsed = parsePrUrl(url);
+    if (!parsed) {
+        setStatus('Not a recognisable GitHub PR URL (expected github.com/owner/repo/pull/N)');
+        return;
+    }
     try {
+        setStatus('Asking local backend to fetch PR (clone + generate)...');
         const resp = await fetch('/api/pr', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2868,15 +2873,127 @@ async function loadPrFromUrl(url) {
         loadEntriesFromText(baseText, 'main', true);
         const branchText = await (await fetch(`/api/pr/${info.id}/branch.log`)).text();
         loadEntriesFromText(branchText, 'branch', false);
-        setStatus(`PR loaded: ${info.baseEntries} base + ${info.branchEntries} PR entries (${info.baseBranch} vs ${info.headBranch})`);
-    } catch (e) {
-        setStatus('PR load failed: ' + e.message);
+        setStatus(`PR loaded (local backend): ${info.baseEntries} base + ${info.branchEntries} PR entries (${info.baseBranch} vs ${info.headBranch})`);
+        return;
+    } catch (backendErr) {
+        setStatus(`Local backend unavailable (${backendErr.message}) - trying GitHub API mode...`);
     }
+    try {
+        await loadPrViaApi(parsed.owner, parsed.repo, parsed.pr, setStatus);
+    } catch (apiErr) {
+        setStatus('PR load failed: ' + apiErr.message);
+    }
+}
+
+// GitHub-API mode: no backend needed (works on the static Pages demo).
+// Base shown as a snapshot log (size-estimated LOC); PR files seeded from
+// base-tree contents where feasible. Rate limits apply (60/hr without a
+// token, 5,000/hr with the optional token stored in localStorage).
+async function loadPrViaApi(owner, repo, pr, setStatus) {
+    const token = localStorage.getItem('phourceGithubToken') || '';
+    const gh = async (p) => {
+        const headers = {
+            'Accept': 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+        };
+        if (token) headers['Authorization'] = 'Bearer ' + token;
+        const r = await fetch('https://api.github.com' + p, { headers });
+        if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') {
+            throw new Error('GitHub API rate limit exhausted - add a token or wait for the reset');
+        }
+        if (!r.ok) throw new Error(`GitHub API ${r.status} on ${p}`);
+        return r.json();
+    };
+    const repoPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    setStatus('API mode: fetching PR metadata...');
+    const prInfo = await gh(`${repoPath}/pulls/${pr}`);
+
+    setStatus('API mode: fetching PR commits...');
+    const commitStubs = [];
+    for (let page = 1; ; page++) {
+        const arr = await gh(`${repoPath}/pulls/${pr}/commits?per_page=100&page=${page}`);
+        commitStubs.push(...arr);
+        if (arr.length < 100) break;
+        if (page >= 3) { setStatus('API mode: PR has >300 commits - showing the first 300'); break; }
+    }
+
+    const prCommits = [];
+    for (let i = 0; i < commitStubs.length; i++) {
+        const c = commitStubs[i];
+        setStatus(`API mode: fetching commit ${i + 1}/${commitStubs.length} files...`);
+        const detail = await gh(`${repoPath}/commits/${c.sha}`);
+        prCommits.push({
+            timestamp: Math.floor(Date.parse(c.commit.committer.date) / 1000),
+            author: (c.commit.author && c.commit.author.name) || (c.author && c.author.login) || 'unknown',
+            files: detail.files || [],
+        });
+    }
+
+    // Seed LOCs from base-tree contents (and detect binaries), capped to
+    // keep request counts sane on huge PRs; unseeded files go delta-only.
+    const distinctPaths = new Set();
+    for (const c of prCommits) for (const f of c.files) {
+        distinctPaths.add(f.filename);
+        if (f.previous_filename) distinctPaths.add(f.previous_filename);
+    }
+    const seedLocs = new Map();
+    const binaryPaths = new Set();
+    const seedList = [...distinctPaths];
+    const seedCap = 120;
+    for (let i = 0; i < Math.min(seedList.length, seedCap); i++) {
+        const p = seedList[i];
+        setStatus(`API mode: seeding base LOC for ${p} (${i + 1}/${Math.min(seedList.length, seedCap)})...`);
+        try {
+            const content = await gh(`${repoPath}/contents/${p.split('/').map(encodeURIComponent).join('/')}?ref=${prInfo.base.sha}`);
+            if (content.type === 'file' && content.encoding === 'base64' && content.content) {
+                const bytes = Uint8Array.from(atob(content.content.replace(/\n/g, '')), (ch) => ch.charCodeAt(0));
+                let isBinary = false;
+                for (let j = 0; j < Math.min(bytes.length, 8000); j++) {
+                    if (bytes[j] === 0) { isBinary = true; break; }
+                }
+                if (isBinary) binaryPaths.add(p);
+                else {
+                    let loc = 0;
+                    for (const b of bytes) if (b === 10) loc++;
+                    if (bytes.length && bytes[bytes.length - 1] !== 10) loc++;
+                    seedLocs.set(p, loc);
+                }
+            }
+        } catch (e) {
+            // 404 = file did not exist at base (new in PR): seed stays 0.
+            // Other errors: delta-only fallback for this file.
+        }
+    }
+
+    setStatus('API mode: fetching base tree snapshot...');
+    const baseCommit = await gh(`${repoPath}/commits/${prInfo.base.sha}`);
+    const tree = await gh(`${repoPath}/git/trees/${prInfo.base.sha}?recursive=1`);
+    const snapLines = buildSnapshotLines(
+        tree.tree || [],
+        Math.floor(Date.parse(baseCommit.commit.committer.date) / 1000),
+        (baseCommit.commit.author && baseCommit.commit.author.name) || 'base snapshot',
+        prInfo.base.ref,
+        (entry) => entry.size != null ? Math.max(1, Math.round(entry.size / 45)) : 1,
+    );
+    const branchLines = buildPrLogLines(prCommits, seedLocs, binaryPaths, prInfo.head.ref);
+
+    if (snapLines.length) loadEntriesFromText(snapLines.join('\n') + '\n', 'main', true);
+    if (branchLines.length) loadEntriesFromText(branchLines.join('\n') + '\n', 'branch', false);
+    setStatus(`PR loaded (API mode): ${snapLines.length} base snapshot + ${branchLines.length} PR entries (${prInfo.base.ref} vs ${prInfo.head.ref})${tree.truncated ? ' - base tree truncated by GitHub API' : ''}`);
 }
 
 function setupPrLoader() {
     const input = document.getElementById('pr-url-input');
     const btn = document.getElementById('load-pr-btn');
+    const tokenInput = document.getElementById('github-token-input');
+    if (tokenInput) {
+        tokenInput.value = localStorage.getItem('phourceGithubToken') || '';
+        tokenInput.addEventListener('change', () => {
+            const v = tokenInput.value.trim();
+            if (v) localStorage.setItem('phourceGithubToken', v);
+            else localStorage.removeItem('phourceGithubToken');
+        });
+    }
     if (!input || !btn) return;
     const submit = () => {
         const url = input.value.trim();
